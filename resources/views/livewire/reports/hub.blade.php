@@ -33,6 +33,10 @@
         </div>
     </section>
 
+    @if ($budgetBaseline !== null)
+        @include('livewire.reports.budget-baseline', ['baseline' => $budgetBaseline])
+    @endif
+
     <section class="app-card p-4 sm:p-6" aria-labelledby="cash-flow-heading">
         <div class="flex flex-wrap items-start justify-between gap-4">
             <div><h2 id="cash-flow-heading" class="text-lg font-semibold">Cash flow over time</h2><p class="mt-1 text-sm app-muted">Income, spending, investing, and calculated savings for each month.</p></div>
@@ -76,6 +80,17 @@
     <section class="app-card p-4 sm:p-6" aria-labelledby="net-worth-heading">
         <h2 id="net-worth-heading" class="text-lg font-semibold">Net worth over time</h2>
         <p class="mt-1 text-sm app-muted">Snapshots in the selected time range.</p>
+        @if ($netWorthChange !== null)
+            <p class="mt-4 text-sm app-muted">Change from {{ $netWorthChange['from'] }} to {{ $netWorthChange['to'] }}</p>
+            <dl class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                @foreach (['netWorth' => 'Net worth', 'assets' => 'Assets', 'liabilities' => 'Liabilities'] as $key => $label)
+                    <div class="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-800">
+                        <dt class="text-xs app-muted">{{ $label }}</dt>
+                        <dd class="mt-1 break-words font-semibold tabular-nums">{{ $netWorthChange[$key] > 0 ? '+' : ($netWorthChange[$key] < 0 ? '−' : '') }}£{{ \App\Support\Money::formatPennies(abs($netWorthChange[$key])) }}</dd>
+                    </div>
+                @endforeach
+            </dl>
+        @endif
         @if ($netWorthChartData['labels'])
             <div class="mt-6 grid gap-8 xl:grid-cols-3">
                 @foreach (['assets' => 'Assets', 'liabilities' => 'Liabilities', 'netWorth' => 'Net worth'] as $key => $label)

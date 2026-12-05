@@ -13,6 +13,26 @@ use Illuminate\Support\Collection;
 final class ReportInsights
 {
     /**
+     * @param array{labels: array<int, string>, assets: array<int, float>, liabilities: array<int, float>, netWorth: array<int, float>} $snapshots
+     * @return array{from: string, to: string, assets: int, liabilities: int, netWorth: int}|null
+     */
+    public static function netWorthChange(array $snapshots): ?array
+    {
+        $last = count($snapshots['labels']) - 1;
+        if ($last < 1) {
+            return null;
+        }
+
+        return [
+            'from' => $snapshots['labels'][0],
+            'to' => $snapshots['labels'][$last],
+            'assets' => Money::normalize($snapshots['assets'][$last]) - Money::normalize($snapshots['assets'][0]),
+            'liabilities' => Money::normalize($snapshots['liabilities'][$last]) - Money::normalize($snapshots['liabilities'][0]),
+            'netWorth' => Money::normalize($snapshots['netWorth'][$last]) - Money::normalize($snapshots['netWorth'][0]),
+        ];
+    }
+
+    /**
      * @param array{labels: list<string>, income: list<float>, spending: list<float>, invested: list<float>, savings: list<float>} $series
      * @return array{income: int, spending: int, invested: int, savings: int, spendingRate: int|null, investmentRate: int|null, savingsRate: int|null, lastMonthSavings: int, priorMonthSavings: int, monthChange: int}
      */

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\ReportTransactionsExportController;
 use App\Livewire\Budgets\BudgetManager;
 use App\Livewire\Categories\CategoryManager;
 use App\Livewire\Dashboard;
@@ -25,6 +26,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::get('budgets', BudgetManager::class)->name('budgets');
     Route::get('net-worth', NetWorthTracker::class)->name('net-worth');
     Route::get('reports', ReportsHub::class)->name('reports');
+    Route::get('reports/transactions.csv', ReportTransactionsExportController::class)->name('reports.transactions.export');
     Route::get('upcoming-payments', UpcomingPayments::class)->name('upcoming-payments');
 
     Route::get('statements/import', StatementImportManager::class)->name('statements.import');

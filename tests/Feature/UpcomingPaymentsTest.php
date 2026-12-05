@@ -24,6 +24,34 @@ final class UpcomingPaymentsTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_funding_summary_distinguishes_recurring_bills_one_off_goals_and_due_payments(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 5)->startOfDay());
+        $user = User::factory()->create();
+        foreach ([
+            ['Water', '99.01', '2026-12-05', 'quarterly'],
+            ['Home insurance', '119.97', '2026-12-31', 'yearly'],
+            ['Car repair', '40.00', '2026-12-04', 'once'],
+            ['Bicycle', '25.00', '2027-01-01', 'once'],
+            ['Holiday', '1000.00', '2027-03-01', 'once'],
+            ['Laptop', '1300.01', '2028-01-01', 'once'],
+        ] as [$name, $amount, $due, $frequency]) {
+            PlannedPayment::create(['user_id' => $user->id, 'name' => $name, 'amount' => $amount, 'first_due_on' => $due, 'frequency' => $frequency]);
+        }
+
+        $otherUser = User::factory()->create();
+        PlannedPayment::create(['user_id' => $otherUser->id, 'name' => 'Private bill', 'amount' => '250', 'first_due_on' => '2026-12-23', 'frequency' => 'once']);
+
+        Livewire::actingAs($user)->test(UpcomingPayments::class)
+            ->assertViewHas('funding', fn (array $funding): bool => $funding['monthlyRecurring'] === 4301
+                && $funding['monthlyGoals'] === 45835
+                && $funding['dueByMonthEnd'] === 25898
+                && $funding['dueInNextYear'] === 154101
+                && array_values($funding['goalContributions']) === [2500, 33334, 10001])
+            ->assertSee('£333.34/mo')
+            ->assertDontSee('Private bill');
+    }
+
     public function test_add_edit_and_cancel_stay_on_planning_page_and_never_create_a_transaction(): void
     {
         $user = User::factory()->create();
