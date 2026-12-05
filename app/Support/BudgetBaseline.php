@@ -60,10 +60,8 @@ final class BudgetBaseline
         }
 
         $categories = [];
-        $emptyMonths = array_fill_keys(array_column($months, 'label'), 0);
-
         foreach ($categorySpending as $category) {
-            $amounts = array_replace($emptyMonths, $category['amounts']);
+            $amounts = $category['amounts'];
             arsort($amounts, SORT_NUMERIC);
             $peakMonth = array_key_first($amounts);
             assert($peakMonth !== null);

@@ -28,7 +28,7 @@ class ReportsHub extends Component
     /** @var array<string, list<(float|int|string)>> */
     public array $chartData = [];
 
-    /** @var array{labels: list<string>, assets: list<float>, liabilities: list<float>, netWorth: list<float>} */
+    /** @var array{labels: array<int, string>, assets: array<int, float>, liabilities: array<int, float>, netWorth: array<int, float>} */
     public array $netWorthChartData = ['labels' => [], 'assets' => [], 'liabilities' => [], 'netWorth' => []];
 
     /** @var array<string, int|null> */
@@ -106,7 +106,7 @@ class ReportsHub extends Component
     }
 
     /**
-     * @return array{labels: list<string>, assets: list<float>, liabilities: list<float>, netWorth: list<float>}
+     * @return array{labels: array<int, string>, assets: array<int, float>, liabilities: array<int, float>, netWorth: array<int, float>}
      */
     protected function buildNetWorthChartData(int $userId, CarbonImmutable $firstMonth, CarbonImmutable $endMonth): array
     {
@@ -116,10 +116,10 @@ class ReportsHub extends Component
             ->get();
 
         return [
-            'labels' => array_values($entries->map(fn (NetWorthEntry $netWorthEntry): string => $netWorthEntry->date->format('M d, Y'))->all()),
-            'netWorth' => array_values($entries->map(fn (NetWorthEntry $netWorthEntry): float => (float) $netWorthEntry->net_worth)->all()),
-            'assets' => array_values($entries->map(fn (NetWorthEntry $netWorthEntry): float => (float) $netWorthEntry->assets)->all()),
-            'liabilities' => array_values($entries->map(fn (NetWorthEntry $netWorthEntry): float => (float) $netWorthEntry->liabilities)->all()),
+            'labels' => $entries->map(fn (NetWorthEntry $netWorthEntry): string => $netWorthEntry->date->format('M d, Y'))->all(),
+            'netWorth' => $entries->map(fn (NetWorthEntry $netWorthEntry): float => (float) $netWorthEntry->net_worth)->all(),
+            'assets' => $entries->map(fn (NetWorthEntry $netWorthEntry): float => (float) $netWorthEntry->assets)->all(),
+            'liabilities' => $entries->map(fn (NetWorthEntry $netWorthEntry): float => (float) $netWorthEntry->liabilities)->all(),
         ];
     }
 

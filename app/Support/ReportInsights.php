@@ -13,7 +13,7 @@ use Illuminate\Support\Collection;
 final class ReportInsights
 {
     /**
-     * @param array{labels: list<string>, assets: list<float>, liabilities: list<float>, netWorth: list<float>} $snapshots
+     * @param array{labels: array<int, string>, assets: array<int, float>, liabilities: array<int, float>, netWorth: array<int, float>} $snapshots
      * @return array{from: string, to: string, assets: int, liabilities: int, netWorth: int}|null
      */
     public static function netWorthChange(array $snapshots): ?array

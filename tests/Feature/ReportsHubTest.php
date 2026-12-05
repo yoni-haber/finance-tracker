@@ -29,7 +29,9 @@ final class ReportsHubTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(ReportsHub::class)
-            ->assertSet('range', '12_months');
+            ->assertSet('range', '12_months')
+            ->assertSet('budgetBaseline.median', ['income' => 0, 'spending' => 0, 'surplus' => 0, 'remainder' => 0])
+            ->assertSee('No completed months with income, spending or investment activity in this range.');
     }
 
     public function test_mount_initializes_chart_data_with_required_keys(): void
@@ -69,13 +71,14 @@ final class ReportsHubTest extends TestCase
         $user->transactions()->createMany([
             ['date' => '2023-12-01', 'type' => 'income', 'amount' => '5000.00'],
             ['date' => '2024-02-01', 'type' => 'income', 'amount' => '2000.00'],
-            ['date' => '2024-02-02', 'type' => 'expense', 'category_id' => $rent->id, 'amount' => '400.00'],
+            ['date' => '2024-02-02', 'type' => 'expense', 'category_id' => $rent->id, 'amount' => '399.00'],
+            ['date' => '2024-02-02', 'type' => 'expense', 'category_id' => $rent->id, 'amount' => '1.00'],
             ['date' => '2024-02-03', 'type' => 'expense', 'category_id' => $food->id, 'amount' => '200.00'],
             ['date' => '2024-02-04', 'type' => 'expense', 'category_id' => $saving->id, 'amount' => '300.00'],
             ['date' => '2024-02-05', 'type' => 'expense', 'category_id' => $investment->id, 'amount' => '250.00'],
             ['date' => '2024-03-01', 'type' => 'income', 'amount' => '1900.00'],
             ['date' => '2024-03-02', 'type' => 'expense', 'category_id' => $rent->id, 'amount' => '400.00'],
-            ['date' => '2024-03-03', 'type' => 'expense', 'amount' => '2100.00'],
+            ['date' => '2024-03-03', 'type' => 'expense', 'amount' => '2100.01'],
             ['date' => '2024-05-01', 'type' => 'income', 'amount' => '2200.00'],
             ['date' => '2024-05-02', 'type' => 'expense', 'category_id' => $rent->id, 'amount' => '400.00'],
             ['date' => '2024-05-03', 'type' => 'expense', 'category_id' => $groceries->id, 'amount' => '300.00'],
@@ -90,12 +93,38 @@ final class ReportsHubTest extends TestCase
         $this->assertSame(['Feb 2024', 'Mar 2024', 'May 2024'], array_column($baseline['months'], 'label'));
         $this->assertSame(['income' => 200000, 'spending' => 70000, 'surplus' => 140000, 'remainder' => 90000], $baseline['median']);
         $this->assertSame(1, $baseline['deficitMonths']);
-        $this->assertSame(['Uncategorised', 'Rent', 'Food'], array_column($baseline['categories'], 'name'));
-        $this->assertSame(['id' => $food->id, 'name' => 'Food', 'average' => 16667, 'peak' => 30000, 'peakMonth' => 'May 2024'], $baseline['categories'][2]);
+        $this->assertSame([
+            ['id' => null, 'name' => 'Uncategorised', 'average' => 70000, 'peak' => 210001, 'peakMonth' => 'Mar 2024'],
+            ['id' => $rent->id, 'name' => 'Rent', 'average' => 40000, 'peak' => 40000, 'peakMonth' => 'Feb 2024'],
+            ['id' => $food->id, 'name' => 'Food', 'average' => 16667, 'peak' => 30000, 'peakMonth' => 'May 2024'],
+        ], $baseline['categories']);
         $testable->assertSee('View completed months')
             ->set('range', '3_months')
             ->assertSet('budgetBaseline.completedMonths', 2)
             ->assertSet('budgetBaseline.median.remainder', 90000);
+    }
+
+    public function test_budget_baseline_rounds_even_month_medians_and_excludes_break_even_months_from_deficit_count(): void
+    {
+        Carbon::setTestNow('2024-06-15');
+        $user = User::factory()->create();
+        $rent = Category::factory()->for($user)->expense()->create(['name' => 'Rent']);
+        $investment = Category::factory()->for($user)->expense()->create(['expense_treatment' => Category::TREATMENT_INVESTMENT]);
+        $user->transactions()->createMany([
+            ['date' => '2024-04-01', 'type' => 'income', 'amount' => '1000.01'],
+            ['date' => '2024-04-02', 'type' => 'expense', 'category_id' => $rent->id, 'amount' => '1000.01'],
+            ['date' => '2024-05-01', 'type' => 'income', 'amount' => '1000.00'],
+            ['date' => '2024-05-02', 'type' => 'expense', 'category_id' => $rent->id, 'amount' => '1000.00'],
+            ['date' => '2024-05-03', 'type' => 'expense', 'category_id' => $investment->id, 'amount' => '0.01'],
+        ]);
+
+        Livewire::actingAs($user)->test(ReportsHub::class)
+            ->set('range', '3_months')
+            ->assertSet('budgetBaseline.median', ['income' => 100001, 'spending' => 100001, 'surplus' => 0, 'remainder' => -1])
+            ->assertSet('budgetBaseline.deficitMonths', 1)
+            ->assertSet('budgetBaseline.categories', [
+                ['id' => $rent->id, 'name' => 'Rent', 'average' => 100001, 'peak' => 100001, 'peakMonth' => 'Apr 2024'],
+            ]);
     }
 
     public function test_budget_baseline_respects_the_transaction_mode_and_recurring_exceptions(): void
