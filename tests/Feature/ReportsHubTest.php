@@ -57,6 +57,90 @@ final class ReportsHubTest extends TestCase
         $this->assertArrayHasKey('netWorth', $netWorthData);
     }
 
+    public function test_budget_baseline_summarises_completed_months_and_rolls_up_spending(): void
+    {
+        Carbon::setTestNow('2024-06-15');
+        $user = User::factory()->create();
+        $rent = Category::factory()->for($user)->expense()->create(['name' => 'Rent']);
+        $food = Category::factory()->for($user)->expense()->create(['name' => 'Food']);
+        $groceries = Category::factory()->for($user)->expense()->create(['name' => 'Groceries', 'parent_id' => $food->id]);
+        $saving = Category::factory()->for($user)->expense()->create(['expense_treatment' => Category::TREATMENT_SAVING]);
+        $investment = Category::factory()->for($user)->expense()->create(['expense_treatment' => Category::TREATMENT_INVESTMENT]);
+        $user->transactions()->createMany([
+            ['date' => '2023-12-01', 'type' => 'income', 'amount' => '5000.00'],
+            ['date' => '2024-02-01', 'type' => 'income', 'amount' => '2000.00'],
+            ['date' => '2024-02-02', 'type' => 'expense', 'category_id' => $rent->id, 'amount' => '400.00'],
+            ['date' => '2024-02-03', 'type' => 'expense', 'category_id' => $food->id, 'amount' => '200.00'],
+            ['date' => '2024-02-04', 'type' => 'expense', 'category_id' => $saving->id, 'amount' => '300.00'],
+            ['date' => '2024-02-05', 'type' => 'expense', 'category_id' => $investment->id, 'amount' => '250.00'],
+            ['date' => '2024-03-01', 'type' => 'income', 'amount' => '1900.00'],
+            ['date' => '2024-03-02', 'type' => 'expense', 'category_id' => $rent->id, 'amount' => '400.00'],
+            ['date' => '2024-03-03', 'type' => 'expense', 'amount' => '2100.00'],
+            ['date' => '2024-05-01', 'type' => 'income', 'amount' => '2200.00'],
+            ['date' => '2024-05-02', 'type' => 'expense', 'category_id' => $rent->id, 'amount' => '400.00'],
+            ['date' => '2024-05-03', 'type' => 'expense', 'category_id' => $groceries->id, 'amount' => '300.00'],
+            ['date' => '2024-05-04', 'type' => 'expense', 'category_id' => $investment->id, 'amount' => '600.00'],
+            ['date' => '2024-06-01', 'type' => 'income', 'amount' => '9000.00'],
+        ]);
+        Transaction::factory()->create(['date' => '2024-04-01', 'type' => 'income', 'amount' => '8000.00']);
+
+        $testable = Livewire::actingAs($user)->test(ReportsHub::class)->set('range', '6_months');
+        $baseline = $testable->get('budgetBaseline');
+        $this->assertSame(5, $baseline['completedMonths']);
+        $this->assertSame(['Feb 2024', 'Mar 2024', 'May 2024'], array_column($baseline['months'], 'label'));
+        $this->assertSame(['income' => 200000, 'spending' => 70000, 'surplus' => 140000, 'remainder' => 90000], $baseline['median']);
+        $this->assertSame(1, $baseline['deficitMonths']);
+        $this->assertSame(['Uncategorised', 'Rent', 'Food'], array_column($baseline['categories'], 'name'));
+        $this->assertSame(['id' => $food->id, 'name' => 'Food', 'average' => 16667, 'peak' => 30000, 'peakMonth' => 'May 2024'], $baseline['categories'][2]);
+        $testable->assertSee('View completed months')
+            ->set('range', '3_months')
+            ->assertSet('budgetBaseline.completedMonths', 2)
+            ->assertSet('budgetBaseline.median.remainder', 90000);
+    }
+
+    public function test_budget_baseline_respects_the_transaction_mode_and_recurring_exceptions(): void
+    {
+        Carbon::setTestNow('2024-06-15');
+        $user = User::factory()->create();
+        $salary = Transaction::factory()->for($user)->create([
+            'date' => '2024-03-01', 'type' => 'income', 'amount' => '1500.00',
+            'is_recurring' => true, 'frequency' => 'monthly',
+        ]);
+        $salary->occurrenceExceptions()->create(['date' => '2024-04-01']);
+        $user->transactions()->create(['date' => '2024-05-02', 'type' => 'expense', 'amount' => '100.00']);
+
+        Livewire::actingAs($user)->test(ReportsHub::class)
+            ->set('range', '3_months')
+            ->assertSet('budgetBaseline.months.0.label', 'May 2024')
+            ->assertSet('budgetBaseline.median.remainder', 140000)
+            ->set('transactionMode', 'recorded')
+            ->assertSet('budgetBaseline.median.remainder', -10000)
+            ->assertSet('budgetBaseline.deficitMonths', 1)
+            ->assertSee('Uses recorded entries only.');
+    }
+
+    public function test_net_worth_change_reports_asset_and_liability_movements_between_snapshots(): void
+    {
+        Carbon::setTestNow('2024-06-15');
+        $user = User::factory()->create();
+        NetWorthEntry::factory()->for($user)->create([
+            'date' => '2024-04-01', 'assets' => '1000.20', 'liabilities' => '300.10', 'net_worth' => '700.10',
+        ]);
+        NetWorthEntry::factory()->for($user)->create([
+            'date' => '2024-05-01', 'assets' => '975.50', 'liabilities' => '200.25', 'net_worth' => '775.25',
+        ]);
+        NetWorthEntry::factory()->for($user)->create([
+            'date' => '2024-06-16', 'assets' => '1500.00', 'liabilities' => '0.00', 'net_worth' => '1500.00',
+        ]);
+
+        Livewire::actingAs($user)->test(ReportsHub::class)
+            ->assertViewHas('netWorthChange', [
+                'from' => 'Apr 01, 2024', 'to' => 'May 01, 2024',
+                'assets' => -2470, 'liabilities' => -9985, 'netWorth' => 7515,
+            ])
+            ->assertSee('+£75.15');
+    }
+
     public function test_summary_category_changes_and_budget_performance_share_report_period(): void
     {
         Carbon::setTestNow('2024-06-15');

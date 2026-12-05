@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Livewire\Reports;
 
 use App\Models\NetWorthEntry;
+use App\Support\BudgetBaseline;
 use App\Support\CashFlowSeries;
 use App\Support\ReportInsights;
 use App\Support\TransactionReport;
@@ -15,6 +16,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
+/** @phpstan-import-type Baseline from BudgetBaseline */
 #[Layout('components.layouts.app')]
 #[Title('Reports')]
 class ReportsHub extends Component
@@ -26,14 +28,17 @@ class ReportsHub extends Component
     /** @var array<string, list<(float|int|string)>> */
     public array $chartData = [];
 
-    /** @var array<string, mixed> */
-    public array $netWorthChartData = [];
+    /** @var array{labels: list<string>, assets: list<float>, liabilities: list<float>, netWorth: list<float>} */
+    public array $netWorthChartData = ['labels' => [], 'assets' => [], 'liabilities' => [], 'netWorth' => []];
 
     /** @var array<string, int|null> */
     public array $insights = [];
 
     /** @var list<array{category: string, current: int, previous: int, change: int}> */
     public array $categoryChanges = [];
+
+    /** @var Baseline|null */
+    public ?array $budgetBaseline = null;
 
     /** @var array{labels: list<string>, planned: list<float>, spent: list<float>, hasBudgets: bool} */
     public array $budgetData = ['labels' => [], 'planned' => [], 'spent' => [], 'hasBudgets' => false];
@@ -49,6 +54,7 @@ class ReportsHub extends Component
         return view('livewire.reports.hub', [
             'comparisonMonthLabel' => CarbonImmutable::now()->startOfMonth()->subMonth()->format('M Y'),
             'rangeOptions' => $this->rangeOptions(),
+            'netWorthChange' => ReportInsights::netWorthChange($this->netWorthChartData),
         ]);
     }
 
@@ -92,6 +98,7 @@ class ReportsHub extends Component
 
         $this->insights = ReportInsights::summary($this->chartData);
         $this->categoryChanges = ReportInsights::categoryChanges($transactions, $endMonth);
+        $this->budgetBaseline = BudgetBaseline::forPeriod($transactions, $firstMonth, $endMonth);
         $this->budgetData = ReportInsights::budgets($userId, $transactions, $endMonth, $monthsCount);
         $this->netWorthChartData = $this->buildNetWorthChartData($userId, $firstMonth, $endMonth);
 
@@ -99,7 +106,7 @@ class ReportsHub extends Component
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array{labels: list<string>, assets: list<float>, liabilities: list<float>, netWorth: list<float>}
      */
     protected function buildNetWorthChartData(int $userId, CarbonImmutable $firstMonth, CarbonImmutable $endMonth): array
     {
@@ -109,10 +116,10 @@ class ReportsHub extends Component
             ->get();
 
         return [
-            'labels' => $entries->pluck('date')->map(fn ($date) => $date->format('M d, Y'))->all(),
-            'netWorth' => $entries->pluck('net_worth')->map(fn ($value): float => (float) $value)->all(),
-            'assets' => $entries->pluck('assets')->map(fn ($value): float => (float) $value)->all(),
-            'liabilities' => $entries->pluck('liabilities')->map(fn ($value): float => (float) $value)->all(),
+            'labels' => array_values($entries->map(fn (NetWorthEntry $netWorthEntry): string => $netWorthEntry->date->format('M d, Y'))->all()),
+            'netWorth' => array_values($entries->map(fn (NetWorthEntry $netWorthEntry): float => (float) $netWorthEntry->net_worth)->all()),
+            'assets' => array_values($entries->map(fn (NetWorthEntry $netWorthEntry): float => (float) $netWorthEntry->assets)->all()),
+            'liabilities' => array_values($entries->map(fn (NetWorthEntry $netWorthEntry): float => (float) $netWorthEntry->liabilities)->all()),
         ];
     }
 
