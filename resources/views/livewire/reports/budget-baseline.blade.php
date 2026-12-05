@@ -1,7 +1,10 @@
 @use(App\Support\Money)
 
 <section class="app-card p-4 sm:p-6" aria-labelledby="budget-baseline-heading">
-    <h2 id="budget-baseline-heading" class="text-lg font-semibold">Budget baseline</h2>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="budget-baseline-heading" class="text-lg font-semibold">Budget baseline</h2>
+        <a class="app-button-secondary text-sm" href="{{ route('reports.transactions.export', ['range' => $range, 'mode' => $transactionMode]) }}">Download completed months CSV</a>
+    </div>
     @if ($baseline['months'])
         <p class="mt-1 text-sm app-muted">
             Using {{ count($baseline['months']) }} of {{ $baseline['completedMonths'] }} completed months in this range with income, spending or investment activity.

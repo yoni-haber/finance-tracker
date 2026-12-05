@@ -8,6 +8,7 @@ use App\Models\NetWorthEntry;
 use App\Support\BudgetBaseline;
 use App\Support\CashFlowSeries;
 use App\Support\ReportInsights;
+use App\Support\ReportPeriod;
 use App\Support\TransactionReport;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
@@ -53,7 +54,7 @@ class ReportsHub extends Component
     {
         return view('livewire.reports.hub', [
             'comparisonMonthLabel' => CarbonImmutable::now()->startOfMonth()->subMonth()->format('M Y'),
-            'rangeOptions' => $this->rangeOptions(),
+            'rangeOptions' => ReportPeriod::LABELS,
             'netWorthChange' => ReportInsights::netWorthChange($this->netWorthChartData),
         ]);
     }
@@ -62,7 +63,7 @@ class ReportsHub extends Component
     {
         $userId = (int) (Auth::id() ?? abort(401));
 
-        if (!array_key_exists($this->range, $this->rangeOptions())) {
+        if (!array_key_exists($this->range, ReportPeriod::LABELS)) {
             $this->range = '12_months';
         }
 
@@ -81,12 +82,7 @@ class ReportsHub extends Component
     private function refreshTransactionReports(int $userId): void
     {
         $endMonth = CarbonImmutable::now()->startOfMonth();
-        $monthsCount = match ($this->range) {
-            '3_months' => 3,
-            '6_months' => 6,
-            'ytd' => $endMonth->month,
-            default => 12,
-        };
+        $monthsCount = ReportPeriod::monthCount($this->range, $endMonth);
         $firstMonth = $endMonth->subMonths($monthsCount - 1);
         $projected = $this->transactionMode === 'projected';
 
@@ -120,19 +116,6 @@ class ReportsHub extends Component
             'netWorth' => $entries->map(fn (NetWorthEntry $netWorthEntry): float => (float) $netWorthEntry->net_worth)->all(),
             'assets' => $entries->map(fn (NetWorthEntry $netWorthEntry): float => (float) $netWorthEntry->assets)->all(),
             'liabilities' => $entries->map(fn (NetWorthEntry $netWorthEntry): float => (float) $netWorthEntry->liabilities)->all(),
-        ];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    protected function rangeOptions(): array
-    {
-        return [
-            '3_months' => 'Last 3 Months',
-            '6_months' => 'Last 6 Months',
-            '12_months' => 'Last 12 Months',
-            'ytd' => 'Year to Date',
         ];
     }
 }

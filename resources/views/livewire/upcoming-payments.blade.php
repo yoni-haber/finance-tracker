@@ -1,3 +1,5 @@
+@use(App\Support\Money)
+
 <div class="space-y-5 sm:space-y-7">
     <x-page-header title="Upcoming Payments" description="Keep track of payments before they happen. Plans do not count as spending until you record a transaction." description-class="max-w-none xl:whitespace-nowrap">
         <button type="button" wire:click="openCreate" class="app-button-primary">+ Add payment</button>
@@ -7,6 +9,21 @@
         <div class="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-800 dark:bg-emerald-900/20" data-action-feedback role="status">
             <div class="flex flex-wrap items-center gap-3 text-sm font-medium text-emerald-800 dark:text-emerald-300"><span>{{ $status !== '' ? $status : session('status') }}</span>@if ($status !== '' && $statusUndoId !== null)<button type="button" wire:click="undo({{ $statusUndoId }})" class="app-link underline">Undo</button>@endif</div>
         </div>
+    @endif
+
+    @if ($payments->isNotEmpty())
+        <section class="app-card p-4 sm:p-5" aria-labelledby="payment-funding-heading">
+            <h2 id="payment-funding-heading" class="text-base font-semibold">How much to set aside</h2>
+            <dl class="mt-4 grid grid-cols-2 gap-4 xl:grid-cols-4">
+                @foreach (['monthlyRecurring' => 'Monthly for recurring bills', 'monthlyGoals' => 'Monthly for one-off goals', 'dueByMonthEnd' => 'Due by month-end', 'dueInNextYear' => 'Due in the next 12 months'] as $key => $label)
+                    <div>
+                        <dt class="text-sm app-muted">{{ $label }}</dt>
+                        <dd class="mt-1 text-lg font-semibold tabular-nums">£{{ Money::formatPennies($funding[$key]) }}</dd>
+                    </div>
+                @endforeach
+            </dl>
+            <p class="mt-3 text-xs app-muted">The recurring allowance spreads each bill over its payment cycle. One-off estimates start this month and run through the month before payment, assuming you start from £0. The month-end total includes the overdue payments shown below.</p>
+        </section>
     @endif
 
     <section class="app-card overflow-hidden" aria-labelledby="planned-payments-heading">
@@ -41,7 +58,12 @@
                                 <td class="whitespace-nowrap px-3 py-2"><time datetime="{{ $due->toDateString() }}">{{ $due->format('j M Y') }}</time><span class="block text-xs font-medium {{ $due->isBefore(today()) ? 'text-[#a33d36] dark:text-[#ffafa6]' : 'text-finance-positive' }}">{{ $payment->dueLabel($due) }}</span></td>
                                 <th scope="row" class="break-words px-3 py-2 text-left font-medium">{{ $payment->name }}<span class="block truncate text-xs font-normal app-muted xl:hidden" title="{{ $payment->note }}">{{ $payment->frequencyLabel() }}@if ($payment->note) · {{ $payment->note }}@endif</span></th>
                                 <td class="hidden px-3 py-2 xl:table-cell">{{ $payment->frequencyLabel() }}</td>
-                                <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{{ \App\Support\Money::format($payment->amount) }}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">
+                                    {{ Money::format($payment->amount) }}
+                                    @if ($isNext && isset($funding['goalContributions'][$payment->id]))
+                                        <span class="block text-xs font-normal app-muted">£{{ Money::formatPennies($funding['goalContributions'][$payment->id]) }}/mo</span>
+                                    @endif
+                                </td>
                                 <td class="hidden px-3 py-2 text-xs app-muted xl:table-cell"><span class="line-clamp-2 break-words leading-4" title="{{ $payment->note }}">{{ $payment->note ?: '—' }}</span></td>
                                 <td class="whitespace-nowrap px-3 py-2 text-right">
                                     <div class="flex items-center justify-end gap-3">
@@ -66,7 +88,12 @@
                                 <h3 class="break-words text-sm font-semibold">{{ $payment->name }}</h3>
                                 @if ($payment->note)<p class="mt-0.5 line-clamp-2 break-words text-xs app-muted">{{ $payment->note }}</p>@endif
                             </div>
-                            <p class="shrink-0 text-sm font-semibold tabular-nums">{{ \App\Support\Money::format($payment->amount) }}</p>
+                            <p class="shrink-0 text-right text-sm font-semibold tabular-nums">
+                                {{ Money::format($payment->amount) }}
+                                @if ($isNext && isset($funding['goalContributions'][$payment->id]))
+                                    <span class="block text-xs font-normal app-muted">£{{ Money::formatPennies($funding['goalContributions'][$payment->id]) }}/mo</span>
+                                @endif
+                            </p>
                         </div>
                         <p class="mt-1 text-xs"><time datetime="{{ $due->toDateString() }}">{{ $due->format('j M Y') }}</time><span class="mx-1 app-muted" aria-hidden="true">·</span>{{ $payment->frequencyLabel() }}<span class="mx-1 app-muted" aria-hidden="true">·</span><span class="font-medium {{ $due->isBefore(today()) ? 'text-[#a33d36] dark:text-[#ffafa6]' : 'text-finance-positive' }}">{{ $payment->dueLabel($due) }}</span></p>
                         <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Livewire;
 
 use App\Models\PlannedPayment;
+use App\Support\PaymentFunding;
 use App\Support\PlannedPayments;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -172,9 +174,11 @@ class UpcomingPayments extends Component
     public function render(): View
     {
         $userId = (int) Auth::id();
+        $payments = PlannedPayments::nextTwelveMonths($userId);
 
         return view('livewire.upcoming-payments', [
-            'payments' => PlannedPayments::nextTwelveMonths($userId),
+            'payments' => $payments,
+            'funding' => PaymentFunding::summarize($payments, CarbonImmutable::today()),
         ]);
     }
 
