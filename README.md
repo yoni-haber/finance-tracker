@@ -18,11 +18,11 @@ A personal budgeting and finance dashboard. Record transactions, organise them i
 - **Backend:** Laravel 13, PHP 8.5, Fortify authentication
 - **Frontend:** Livewire 4, Volt, Flux UI, Blade, Tailwind CSS, Vite
 - **Database:** MySQL 9.7
-- **Infrastructure:** Docker / Laravel Sail, Supervisor (web server + queue worker)
+- **Infrastructure:** Laravel Sail with separate web and queue services, MySQL and Mailpit
 
 ## Quick Start
 
-**Prerequisite:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running.
+Install [Docker Desktop](https://www.docker.com/products/docker-desktop/), Git and Make. Start Docker before running setup.
 
 ```bash
 git clone <repo-url>
