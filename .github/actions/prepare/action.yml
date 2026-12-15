@@ -1,0 +1,25 @@
+name: Prepare Laravel
+description: Build the Sail image and prepare the application and MySQL for testing.
+runs:
+  using: composite
+  steps:
+    - name: Install Sail
+      shell: bash
+      run: make bootstrap
+
+    - uses: docker/setup-buildx-action@v4
+
+    - name: Build and cache the app image
+      uses: docker/bake-action@v7
+      with:
+        source: .
+        files: compose.yaml
+        targets: app
+        load: true
+        set: |
+          app.cache-from=type=gha,scope=finance-sail
+          app.cache-to=type=gha,scope=finance-sail,mode=max,ignore-error=true
+
+    - name: Install dependencies, build assets and start MySQL
+      shell: bash
+      run: make prepare

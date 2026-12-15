@@ -31,4 +31,4 @@ jobs:
         run: docker run --rm --mount "type=bind,src=$PWD,dst=/app,readonly" -w /app -e COMPOSER_HOME=/tmp/composer composer:2 audit --locked --no-interaction --abandoned=report
 
       - name: Audit npm lockfile
-        run: docker run --rm --mount "type=bind,src=$PWD,dst=/app,readonly" -w /app node:24 npm audit --package-lock-only --audit-level=high
+        run: docker run --rm --mount "type=bind,src=$PWD,dst=/app,readonly" -w /app node:26 npm audit --package-lock-only --audit-level=high

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# Sail includes Chromium's system libraries. Install the browser matching the lockfile.
+npx playwright install --only-shell --no-progress chromium
+export SESSION_DRIVER=file
+export VIEW_COMPILED_PATH=/tmp/finance-browser-views
+mkdir -p "$VIEW_COMPILED_PATH"
+
+exec vendor/bin/pest tests/Browser --ci --trace "$@"

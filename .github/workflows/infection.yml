@@ -32,39 +32,8 @@ jobs:
             echo "run_infection=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Prepare Environment
+      - uses: ./.github/actions/prepare
         if: steps.changes.outputs.run_infection == 'true'
-        run: cp .env.example .env
-
-      - name: Configure container user
-        if: steps.changes.outputs.run_infection == 'true'
-        run: |
-          echo "WWWUSER=$(id -u)" >> "$GITHUB_ENV"
-          echo "WWWGROUP=$(id -g)" >> "$GITHUB_ENV"
-
-      - name: Build App Container
-        if: steps.changes.outputs.run_infection == 'true'
-        run: docker compose build app
-
-      - name: Install Composer Dependencies
-        if: steps.changes.outputs.run_infection == 'true'
-        run: docker compose run --rm --no-deps app composer install --no-interaction --no-progress
-
-      - name: Generate Application Key
-        if: steps.changes.outputs.run_infection == 'true'
-        run: docker compose run --rm --no-deps app php artisan key:generate
-
-      - name: Install Node Dependencies
-        if: steps.changes.outputs.run_infection == 'true'
-        run: docker compose run --rm --no-deps app npm ci
-
-      - name: Build Assets
-        if: steps.changes.outputs.run_infection == 'true'
-        run: docker compose run --rm --no-deps app npm run build
-
-      - name: Start MySQL
-        if: steps.changes.outputs.run_infection == 'true'
-        run: docker compose up -d --wait --wait-timeout 120 mysql
 
       - name: Run Infection
         if: steps.changes.outputs.run_infection == 'true'

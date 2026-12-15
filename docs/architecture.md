@@ -11,7 +11,7 @@
 | `resources/views/` | Blade + Livewire templates; Volt single-file components for settings pages |
 | `database/migrations/` | Schema definitions using the Laravel schema builder |
 | `database/factories/` | Model factories for test data |
-| `docker/8.5/` | Custom PHP 8.5 Dockerfile, Supervisor config, and entrypoint script |
+| `docker/` | PHP overrides for Sail, MySQL test database setup and the browser test runner |
 | `tests/` | PHPUnit Feature and Unit tests |
 
 ## Data Model
@@ -95,14 +95,17 @@ width, while height is capped to the viewport. Stable scrollbar gutters prevent
 the page and dialog content from shifting horizontally. These shared behaviours
 cover finance, statement and settings dialogs in both themes.
 
-Run `docker compose run --rm --no-deps -e SUPERVISOR_PHP_USER=root app bash
-docker/8.5/run-browser-tests` after installing Node dependencies, building
-assets, and starting MySQL. The runner installs Chromium, then exercises
+Run `make browser` after installing Node dependencies, building assets and
+starting MySQL. The runner installs Chromium, then exercises
 sign-in and navigation, transaction validation and saving, historical
 recurring-occurrence search and filters, statement review selection and import
 scope, and report chart rendering. Statement review, transaction search and
 reports are exercised at desktop and mobile widths. CI runs this Pest suite
 separately from the PHPUnit unit and feature suites.
+
+Playwright uses the 1.65 patch line because the 1.66 server exits when Pest
+Browser 5.3 closes its standard input. Run the browser suite before widening
+the version range in `package.json`.
 
 ### Volt Pages (Settings)
 

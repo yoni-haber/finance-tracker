@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running
-- Git (for cloning)
+- Git and Make
 
 No host PHP, Composer, or Node installation is required. Everything runs inside Docker via [Laravel Sail](https://laravel.com/docs/sail).
 
@@ -15,14 +15,23 @@ cd finance-tracker
 make setup
 ```
 
-This single command:
-1. Copies `.env.example` → `.env` (if missing)
-2. Installs PHP dependencies via a temporary `composer:2` Docker container
-3. Builds the PHP 8.5 image from `docker/8.5/Dockerfile` and starts all containers
-4. Generates `APP_KEY`, runs migrations, creates the storage symlink
-5. Installs npm packages and builds frontend assets
+On first run, `make setup` creates `.env` with your user and group IDs and
+installs the locked PHP packages in a temporary Composer container. This
+provides the Sail Dockerfile before the app image exists. Setup then builds
+the image, checks PHP requirements and runs Composer scripts inside Sail,
+installs the locked Node packages with `npm ci` and builds the assets.
 
-First run takes a few minutes (Docker image build). Subsequent `make up` starts in seconds.
+Setup starts MySQL before applying pending migrations, creates the storage
+link if needed, and starts the app, queue and Mailpit. It only generates an
+application key when `APP_KEY` is empty. Rerunning setup preserves the
+existing key and database volume.
+
+If you are moving from the previous custom image, run `make down` and then
+`make setup` with your existing `.env`. Keep the same `COMPOSE_PROJECT_NAME`
+to reuse the MySQL volume. Do not run `make reset` for an upgrade.
+
+Allow extra time for the first build. Sail includes browser libraries and
+database clients, and Docker caches the image for subsequent starts.
 
 Public registration is disabled, so create your account from the CLI:
 
@@ -61,8 +70,9 @@ Run `make help` for the full list with descriptions.
 | Command | Description |
 |---|---|
 | **Setup & Infrastructure** | |
-| `make setup` | First-time project setup (run once after cloning) |
-| `make rebuild` | Rebuild Docker images from scratch — after Dockerfile changes |
+| `make setup` | Install dependencies, migrate and start the services |
+| `make rebuild` | Refresh the base image and rebuild Sail using Docker’s layer cache |
+| `make rebuild-clean` | Rebuild Sail without cached layers |
 | `make reset` | ⚠️ Destroy everything (DB data included), re-run full setup |
 | **Containers** | |
 | `make up` | Start all containers |
@@ -71,6 +81,7 @@ Run `make help` for the full list with descriptions.
 | `make shell` | Bash shell inside the app container |
 | **Code Quality** | Pass `f=<path>` to target a specific file or directory |
 | `make test` | Run PHPUnit tests |
+| `make browser` | Install the matching Chromium browser and run Pest browser tests |
 | `make lint` | Check style (Pint dry-run) + static analysis (PHPStan) |
 | `make pint` | Auto-fix code style with Laravel Pint |
 | `make phpstan` | Run PHPStan static analysis |
@@ -104,7 +115,11 @@ The seeders create a local demo account (`alex@example.com`, password `password`
 
 ## Queue
 
-The app uses the `database` queue driver. A Supervisor-managed `queue:listen` worker runs automatically inside the container.
+The `queue` service starts automatically and runs `php artisan queue:listen`
+against MySQL. It shares the app image and project directory so it can read
+uploaded statements and pick up PHP changes between jobs. Use
+`docker compose logs -f queue` to follow jobs or `docker compose restart queue`
+to restart just the listener.
 
 ```bash
 # Inspect failed jobs
@@ -206,18 +221,21 @@ Sail-specific variables in `.env`:
 | `APP_SERVICE` | `app` | Main service name in `compose.yaml` |
 | `COMPOSE_PROJECT_NAME` | `finance-tracker` | Docker container name prefix |
 | `VITE_PORT` | `5173` | Vite dev server port |
-| `WWWUSER` / `WWWGROUP` | `1000` | Maps container user to host user for file ownership |
+| `WWWUSER` / `WWWGROUP` | Host user and group IDs on first setup | Maps the Sail user to the owner of the project files |
 | `SAIL_XDEBUG_MODE` | `off` | Set to `develop,debug` for step-debugging |
 | `SAIL_XDEBUG_CONFIG` | `client_host=host.docker.internal` | Xdebug IDE connection target |
 | `FORWARD_MAILPIT_DASHBOARD_PORT` | `8025` | Mailpit web UI port |
 
 ## Docker Configuration
 
-The project uses a custom PHP 8.5 image (`docker/8.5/Dockerfile`) rather than the stock Sail image. It includes the extensions this project needs: `pdo_mysql`, `mbstring`, `xml`, `zip`, `bcmath`, `intl`, `gd`, `pcntl`, and `pcov` for test coverage. It also installs Node.js 24 LTS with its bundled npm CLI; npm is not pinned separately.
+The app and queue share Laravel Sail’s PHP 8.5 runtime from the locked
+`laravel/sail` package. Compose selects Node.js 26 and mounts
+`docker/8.5/php.ini` to set a 512 MB memory limit and scope PCOV coverage
+to `app/`. Sail supplies the web server, PHP extensions and upload limits.
 
-Supervisor (`docker/8.5/supervisord.conf`) runs two processes inside the container:
-1. `php artisan serve` - the Laravel development server
-2. `php artisan queue:listen --tries=1` - the queue worker (uses `queue:listen` so code changes are picked up immediately)
+All four services use the default Compose network and restart unless
+manually stopped. The queue has no published ports. MySQL keeps its data
+in `sail-mysql` under the Compose project name.
 
 ### Hot-Reloading
 
@@ -235,4 +253,4 @@ Mailpit catches all outgoing emails during development. View them at `http://loc
 
 **Container exits immediately:** Ensure `.env` exists and `APP_KEY` is set. Run `make artisan cmd="key:generate"` if needed.
 
-**MySQL stays unhealthy:** Another process may be using port 3306 — change `FORWARD_DB_PORT` in `.env`. Or run `make reset` to wipe the volume.
+**MySQL stays unhealthy:** Another process may be using port 3306 — change `FORWARD_DB_PORT` in `.env`. Check `docker compose logs mysql` before changing the database volume.

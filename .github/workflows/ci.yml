@@ -24,19 +24,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Prepare environment
-        run: cp .env.example .env
-
-      - name: Configure container user
-        run: |
-          echo "WWWUSER=$(id -u)" >> "$GITHUB_ENV"
-          echo "WWWGROUP=$(id -g)" >> "$GITHUB_ENV"
-
-      - name: Build app container
-        run: docker compose build app
-
-      - name: Install PHP dependencies
-        run: docker compose run --rm --no-deps app composer install --no-interaction --no-progress
+      - uses: ./.github/actions/prepare
 
       - name: Check PHP style
         run: docker compose run --rm --no-deps app vendor/bin/pint --test
@@ -47,18 +35,6 @@ jobs:
       - name: Check Rector changes
         run: docker compose run --rm --no-deps app vendor/bin/rector --dry-run
 
-      - name: Install Node dependencies
-        run: docker compose run --rm --no-deps app npm ci
-
-      - name: Build assets
-        run: docker compose run --rm --no-deps app npm run build
-
-      - name: Start MySQL
-        run: docker compose up -d --wait --wait-timeout 120 mysql
-
-      - name: Generate application key
-        run: docker compose run --rm --no-deps app php artisan key:generate
-
       - name: Check migrations
         run: docker compose run --rm --no-deps app php artisan migrate --force --no-interaction
 
@@ -66,11 +42,11 @@ jobs:
         run: docker compose run --rm --no-deps app ./vendor/bin/phpunit --coverage-text
 
       - name: Run browser flows
-        run: docker compose run --rm --no-deps -e SUPERVISOR_PHP_USER=root app bash docker/8.5/run-browser-tests
+        run: make browser
 
       - name: Upload failed browser diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: browser-diagnostics
           path: |

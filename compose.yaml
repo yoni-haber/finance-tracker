@@ -1,35 +1,41 @@
+x-sail: &sail
+    image: '${COMPOSE_PROJECT_NAME:-finance-tracker}-app:8.5'
+    pull_policy: never
+    restart: unless-stopped
+    extra_hosts:
+        - 'host.docker.internal:host-gateway'
+    environment:
+        WWWUSER: '${WWWUSER:-1000}'
+        LARAVEL_SAIL: 1
+        XDEBUG_MODE: '${SAIL_XDEBUG_MODE:-off}'
+        XDEBUG_CONFIG: '${SAIL_XDEBUG_CONFIG:-client_host=host.docker.internal}'
+        IGNITION_LOCAL_SITES_PATH: '${PWD}'
+    volumes:
+        - '.:/var/www/html'
+        - './docker/8.5/php.ini:/etc/php/8.5/cli/conf.d/zz-finance.ini:ro'
+    depends_on:
+        mysql:
+            condition: service_healthy
+
 services:
     app:
+        <<: *sail
         build:
-            context: ./docker/8.5
-            dockerfile: Dockerfile
+            context: ./vendor/laravel/sail/runtimes/8.5
             args:
                 WWWGROUP: '${WWWGROUP:-1000}'
-        image: sail-8.5/app
-        extra_hosts:
-            - 'host.docker.internal:host-gateway'
+                NODE_VERSION: '26'
         ports:
             - '${APP_PORT:-8080}:80'
             - '${VITE_PORT:-5173}:${VITE_PORT:-5173}'
-        environment:
-            WWWUSER: '${WWWUSER:-1000}'
-            LARAVEL_SAIL: 1
-            XDEBUG_MODE: '${SAIL_XDEBUG_MODE:-off}'
-            XDEBUG_CONFIG: '${SAIL_XDEBUG_CONFIG:-client_host=host.docker.internal}'
-            IGNITION_LOCAL_SITES_PATH: '${PWD}'
-        volumes:
-            - '.:/var/www/html'
-        networks:
-            - sail
-        depends_on:
-            mailpit:
-                condition: service_healthy
-            mysql:
-                condition: service_healthy
-        restart: unless-stopped
-        tty: true
+
+    queue:
+        <<: *sail
+        command: php artisan queue:listen --tries=1 --timeout=60
+
     mysql:
-        image: 'mysql:9.7.2'
+        image: 'mysql:9.7.4.1'
+        restart: unless-stopped
         ports:
             - '${FORWARD_DB_PORT:-3306}:3306'
         environment:
@@ -42,14 +48,15 @@ services:
             - 'sail-mysql:/var/lib/mysql'
             - './docker/mysql/create-testing-db.sql:/docker-entrypoint-initdb.d/01_create-testing-db.sql'
         healthcheck:
-            test: ['CMD', 'mysqladmin', 'ping', '-h', 'localhost', '-p${DB_PASSWORD:-password}']
+            test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '--silent']
+            start_period: 90s
             interval: 10s
             timeout: 5s
             retries: 5
-        networks:
-            - sail
+
     mailpit:
-        image: 'axllent/mailpit:v1.31.1'
+        image: 'axllent/mailpit:v1.35.1'
+        restart: unless-stopped
         ports:
             - '${FORWARD_MAILPIT_PORT:-1025}:1025'
             - '${FORWARD_MAILPIT_DASHBOARD_PORT:-8025}:8025'
@@ -58,11 +65,6 @@ services:
             interval: 10s
             timeout: 5s
             retries: 3
-        networks:
-            - sail
-networks:
-    sail:
-        driver: bridge
+
 volumes:
     sail-mysql:
-        driver: local
