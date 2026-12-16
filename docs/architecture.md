@@ -186,18 +186,26 @@ The selected-month view includes scheduled recurring occurrences for that month.
 With an empty search, **All recorded dates** instead lists saved entries across
 all dates, showing each recurring series once without expanding its schedule.
 
-A non-empty search matches descriptions, category names (including parents), or
-an exact amount across history through today, independently of the selected
-month. `TransactionManager` loads matching saved entries and expands recurring
-series with `projectOccurrencesForRange()` through today, respecting skipped
-dates, end dates and anchored calendar rules. Future entries and occurrences are
-excluded. Category, type and import filters still apply; results are paginated
-20 at a time, newest first.
+A non-empty search matches descriptions, category names (including parents) or
+an exact amount. **All history** searches through today by default. Selecting
+the month in **Search in** (`within=month`) includes scheduled entries up to the
+end of that month and limits recurring expansion to that month. Changing the
+search range preserves the query, category, direction and import filters.
+`TransactionManager` uses `projectOccurrencesForRange()` to respect skipped
+dates, end dates and anchored calendar rules. Results are paginated 20 at a
+time, newest first.
 
 In search results, **Edit series** changes the original recurring transaction;
 **Delete occurrence** skips only the displayed date. In **All recorded dates**,
 **Delete series** removes the whole series. Clearing search returns to the
 previously chosen view scope.
+
+Pressing **N** outside an input or open dialog activates **New transaction**
+on the dashboard and ledger. A new entry inherits compatible category and
+direction filters. The form offers up to three categories from the user's
+saved transactions of the same direction. Matching descriptions (ignoring
+case and surrounding spaces) take priority over frequency. Choosing a
+suggestion is optional.
 
 ## Charts and Accessible Data
 

@@ -57,7 +57,9 @@ final class NetWorthTrackerTest extends TestCase
 
         Livewire::actingAs($user)->test(NetWorthTracker::class)
             ->assertViewHas('latestEntry', fn ($entry): bool => $entry->date->toDateString() === '2026-09-20')
-            ->assertSee('As of 20 Sep 2026')
+            ->assertSeeHtmlInOrder(['Latest snapshot · 20 Sep 2026', 'Latest net worth', 'Assets', 'Liabilities', 'Snapshot history'])
+            ->assertDontSee('As of 20 Sep 2026')
+            ->assertDontSee('Latest snapshot:')
             ->assertSee('20 Oct 2026')
             ->assertDontSee('future-dated snapshot');
     }

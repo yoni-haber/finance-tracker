@@ -508,7 +508,7 @@ final class BudgetManagerTest extends TestCase
 
         Livewire::actingAs($user)->test(BudgetManager::class)
             ->assertViewHas('budgetSummaries', fn ($summaries): bool => $summaries->sole() === $expected)
-            ->assertSee('investment goals for May 2024')
+            ->assertViewHas('periodLabel', 'May 2024')
             ->assertSee('£70.30')
             ->assertSee('£29.70 remaining')
             ->assertSee('£189.30')
@@ -626,7 +626,7 @@ final class BudgetManagerTest extends TestCase
             ->assertDontSee('Projected month-end');
         $testable->set('periodMonth', 6)
             ->assertViewHas('budgetSummaries', fn ($summaries): bool => $summaries->sole()['actual'] === '0.00')
-            ->assertSee('investment goals for June 2024')
+            ->assertViewHas('periodLabel', 'June 2024')
             ->assertSee('Projected month-end')
             ->assertSee('£90.00')
             ->assertSee('£10.00 left')

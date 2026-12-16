@@ -110,7 +110,10 @@ An import stuck at `parsing` means a worker died mid-job. Reset it to `uploaded`
 ## Reviewing and Selecting Rows
 
 The review page offers **All**, **Needs a category**, **Categorised**,
-**Possible matches**, and **Skipped duplicates** filters. Categories are optional
+**Possible matches**, and **Skipped duplicates** filters. On mobile a single
+dropdown shows the same filters and counts. The compact summary shows the
+file name, transaction counts and net amount. Expand **Statement details**
+to see the bank profile and statement type. Categories are optional
 and can be assigned after importing. Money-in and money-out amounts display
 explicit signs; the statement's net amount excludes skipped duplicates.
 

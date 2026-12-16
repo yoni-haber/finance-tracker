@@ -6,7 +6,7 @@
     @endphp
     <header class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="min-w-0 flex-1 text-lg font-semibold tracking-tight text-balance sm:text-3xl">{{ $periodLabel }} overview</h1>
-        <a class="app-button-primary shrink-0 max-sm:px-3" href="{{ $newTransactionUrl }}" wire:navigate>
+        <a class="app-button-primary shrink-0 max-sm:px-3" href="{{ $newTransactionUrl }}" wire:navigate data-new-transaction aria-keyshortcuts="N" title="New transaction (N)">
             <flux:icon.plus class="hidden size-4 min-[23rem]:block" aria-hidden="true" />
             New transaction
         </a>

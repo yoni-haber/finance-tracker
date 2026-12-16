@@ -1113,12 +1113,13 @@ final class TransactionManagerTest extends TestCase
         $testable = Livewire::actingAs($user)->test(TransactionManager::class);
         $testable->assertViewHas('transactions', fn ($items): bool => $items->pluck('id')->all() === [$current->id]);
         $testable->set('search', 'Vintage')
-            ->assertSee('Searching through today')
-            ->assertSee('1 result')
+            ->assertSee('1 result · All history through today')
+            ->assertDontSee('Excludes future recurring occurrences')
+            ->assertDontSee('through today, including recurring occurrences')
             ->assertViewHas('transactions', fn ($items): bool => $items->pluck('id')->all() === [$older->id]);
         $testable->call('clearSearch')
             ->assertSet('search', '')
-            ->assertDontSee('Searching through today')
+            ->assertDontSee('All history through today')
             ->assertViewHas('transactions', fn ($items): bool => $items->pluck('id')->all() === [$current->id]);
     }
 
@@ -1185,10 +1186,10 @@ final class TransactionManagerTest extends TestCase
 
         $testable = Livewire::actingAs($user)->test(TransactionManager::class);
         $testable->set('search', '   ')
-            ->assertDontSee('Searching through today')
+            ->assertDontSee('All history through today')
             ->assertViewHas('transactions', fn ($items): bool => $items->pluck('id')->all() === [$current->id]);
         $testable->set('search', '  coffee  ')
-            ->assertSee('Searching through today')
+            ->assertSee('All history through today')
             ->assertViewHas('transactions', fn ($items): bool => $items->pluck('id')->all() === [$older->id]);
     }
 
@@ -1345,7 +1346,7 @@ final class TransactionManagerTest extends TestCase
             ->test(TransactionManager::class)
             ->assertSet('search', 'Pasta')
             ->assertSet('filterParentCategory', $category->id)
-            ->assertSee('Searching through today')
+            ->assertSee('All history through today')
             ->assertViewHas('transactions', fn ($items): bool => $items->total() === 1 && $items->first()->id === $match->id);
     }
 

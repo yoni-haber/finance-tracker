@@ -9,8 +9,10 @@ use App\Models\BankStatementImport;
 use App\Models\Category;
 use App\Models\Transaction;
 use App\Support\Money;
+use App\Support\SelectedPeriod;
 use App\Support\TransactionReport;
 use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -19,6 +21,8 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\On;
+use Livewire\Attributes\Renderless;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -36,6 +40,9 @@ class TransactionManager extends Component
 
     #[Url(as: 'scope', except: 'month')]
     public string $scope = 'month';
+
+    #[Url(as: 'within', except: 'history')]
+    public string $searchScope = 'history';
 
     #[Url(as: 'new', except: false)]
     public bool $new = false;
@@ -95,7 +102,7 @@ class TransactionManager extends Component
         }
 
         if ($this->new) {
-            $this->dispatch('open-transaction-modal');
+            $this->openModal();
         }
     }
 
@@ -139,19 +146,25 @@ class TransactionManager extends Component
         $search = trim($this->search);
         $searching = $search !== '';
         $showingRecorded = !$searching && $this->scope === 'all';
-        $showingAllDates = $searching || $showingRecorded;
+        $monthSearch = $searching && $this->searchScope === 'month';
 
-        if ($showingAllDates) {
+        if ($searching || $showingRecorded) {
             $pattern = '%' . $search . '%';
             $amount = $this->searchAmount($search);
+            $start = $monthSearch ? $this->selectedPeriod()->startOfMonth() : null;
+            $through = $start?->endOfMonth() ?? today()->endOfDay();
 
             $query = Transaction::forUser($userId)
                 ->forCategory($effectiveCategoryFilter)
                 ->with('category.parent')
                 ->when($this->filterImportId, fn (Builder $builder) => $builder->where('source_import_id', $this->filterImportId))
                 ->when($this->filterType, fn (Builder $builder): Builder => $this->applyTypeFilter($builder))
-                ->when($searching, function (Builder $query) use ($pattern, $amount): void {
-                    $query->whereDate('date', '<=', today())->with('occurrenceExceptions');
+                ->when($searching, function (Builder $query) use ($pattern, $amount, $through, $start): void {
+                    $query->whereDate('date', '<=', $through)->with('occurrenceExceptions');
+                    if ($start instanceof CarbonImmutable) {
+                        $query->where(fn (Builder $candidate) => $candidate->where('is_recurring', true)
+                            ->orWhereDate('date', '>=', $start));
+                    }
                     $query->where(function (Builder $builder) use ($pattern, $amount): void {
                         $builder->where('description', 'like', $pattern)
                             ->orWhereHas('category', function (Builder $builder) use ($pattern): void {
@@ -168,9 +181,8 @@ class TransactionManager extends Component
                 ->orderByDesc('id');
 
             if ($searching) {
-                $through = today()->endOfDay();
                 $occurrences = $query->get()->flatMap(
-                    fn (Transaction $transaction): Collection => $transaction->projectOccurrencesForRange($transaction->date, $through),
+                    fn (Transaction $transaction): Collection => $transaction->projectOccurrencesForRange($start ?? $transaction->date, $through),
                 )->sortBy([['date', 'desc'], ['id', 'desc']])->values();
                 $page = $this->getPage();
                 $transactions = new LengthAwarePaginator(
@@ -190,7 +202,17 @@ class TransactionManager extends Component
                 ->sortByDesc('date');
         }
 
-        return view('livewire.transactions.manager', ['transactions' => $transactions, 'searching' => $searching, 'showingRecorded' => $showingRecorded, 'showingAllDates' => $showingAllDates, 'formCategories' => $formCategories, 'filterCategories' => $filterCategories, 'filterSubCategories' => $filterSubCategories]);
+        return view('livewire.transactions.manager', [
+            'transactions' => $transactions,
+            'searching' => $searching,
+            'monthSearch' => $monthSearch,
+            'showingRecorded' => $showingRecorded,
+            'showingAllDates' => $searching || $showingRecorded,
+            'formCategories' => $formCategories,
+            'filterCategories' => $filterCategories,
+            'filterSubCategories' => $filterSubCategories,
+            'periodLabel' => $this->selectedPeriod()->label(),
+        ]);
     }
 
     public function save(): void
@@ -230,7 +252,40 @@ class TransactionManager extends Component
     {
         $this->status = '';
         $this->resetForm();
+        $this->type = $this->filterType ?? Transaction::TYPE_EXPENSE;
+        $categoryId = $this->filterSubCategory ?: $this->filterParentCategory;
+        if ($categoryId > 0) {
+            $category = Category::forUser((int) Auth::id())->find($categoryId);
+            if ($category && (!$this->filterType || $category->type === $this->filterType)) {
+                $this->type = $category->type;
+                $this->category_id = $category->id;
+            }
+        }
         $this->dispatch('open-transaction-modal');
+    }
+
+    /** @return list<array{id: int, name: string, suggested: bool}> */
+    #[Renderless]
+    public function categoryShortcuts(string $type, string $description): array
+    {
+        $userId = Auth::id();
+
+        return Transaction::query()
+            ->join('categories', 'categories.id', '=', 'transactions.category_id')
+            ->where('transactions.user_id', $userId)
+            ->where('categories.user_id', $userId)
+            ->where('transactions.type', $type)
+            ->where('categories.type', $type)
+            ->select(['categories.id', 'categories.name'])
+            ->selectRaw("COUNT(CASE WHEN LOWER(TRIM(transactions.description)) = LOWER(NULLIF(?, '')) THEN 1 END) AS hits", [trim($description)])
+            ->groupBy('categories.id', 'categories.name')
+            ->orderByDesc('hits')
+            ->orderByRaw('COUNT(*) DESC, MAX(transactions.id) DESC')
+            ->limit(3)
+            ->toBase()->get()
+            ->map(static fn ($row): array => ['id' => $row->id, 'name' => $row->name, 'suggested' => $row->hits > 0])
+            ->all()
+            |> array_values(...);
     }
 
     public function edit(int $transactionId): void
@@ -349,6 +404,18 @@ class TransactionManager extends Component
         $this->resetPage();
     }
 
+    public function updatedSearchScope(): void
+    {
+        $this->resetPage();
+    }
+
+    #[On('period-changed')]
+    public function updateSelectedPeriod(int $month, int $year): void
+    {
+        $this->applyPeriod(SelectedPeriod::clamp($month, $year));
+        $this->resetPage();
+    }
+
     public function clearSearch(): void
     {
         $this->search = '';
@@ -358,6 +425,7 @@ class TransactionManager extends Component
     public function clearFilters(): void
     {
         $this->search = '';
+        $this->searchScope = 'history';
         $this->scope = 'month';
         $this->filterParentCategory = null;
         $this->filterSubCategory = null;

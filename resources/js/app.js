@@ -1,4 +1,5 @@
 import { installUiFeedback } from './ui-feedback';
+import './transactions';
 
 let chartsPromise;
 
