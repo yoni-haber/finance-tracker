@@ -17,7 +17,6 @@ const seriesColour = (label, colours) => ({
     Income: colours.income,
     Assets: colours.income,
     Spending: colours.spending,
-    Spent: colours.spending,
     Liabilities: colours.spending,
     Invested: colours.invested,
     Planned: colours.invested,
@@ -157,7 +156,7 @@ export const renderBudgetChart = (chartData = parseData(document.getElementById(
             labels: chartData.labels,
             datasets: [
                 { label: 'Planned', data: chartData.planned, backgroundColor: colours.invested, borderRadius: 5 },
-                { label: 'Spent', data: chartData.spent, backgroundColor: colours.spending, borderRadius: 5 },
+                { label: 'Spending', data: chartData.spent, backgroundColor: colours.spending, borderRadius: 5 },
             ],
         },
         options: {

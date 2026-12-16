@@ -1,4 +1,4 @@
-<section class="app-card flex min-w-0 flex-col p-5 sm:p-6" aria-labelledby="dashboard-notes-heading">
+<section class="app-card flex min-w-0 flex-col p-5 max-md:order-last sm:p-6" aria-labelledby="dashboard-notes-heading">
     <h2 id="dashboard-notes-heading" class="text-lg font-semibold tracking-tight">Notes</h2>
     <p class="mt-1 text-sm app-muted">A place for reminders and anything you want to keep in mind.</p>
 

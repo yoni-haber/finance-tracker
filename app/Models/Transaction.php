@@ -87,6 +87,9 @@ class Transaction extends Model
 
     const string TYPE_EXPENSE = 'expense';
 
+    // The category picker uses null for all categories and positive IDs for saved categories.
+    const int FILTER_UNCATEGORISED = -1;
+
     /**
      * @return array<string, string>
      */
@@ -162,6 +165,10 @@ class Transaction extends Model
      */
     public function scopeForCategory(Builder $builder, int|array|null $categoryId): Builder
     {
+        if ($categoryId === self::FILTER_UNCATEGORISED) {
+            return $builder->whereNull('category_id');
+        }
+
         if (is_array($categoryId)) {
             return $builder->whereIn('category_id', $categoryId);
         }

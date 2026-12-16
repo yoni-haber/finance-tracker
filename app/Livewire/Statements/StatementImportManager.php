@@ -41,15 +41,11 @@ class StatementImportManager extends Component
             ->orderByDesc('id')
             ->value('bank_profile_id');
 
-        // Check for any pending imports for this user
-        $this->currentImport = BankStatementImport::forUser((int) Auth::id())
-            ->whereIn('status', [
-                BankStatementConfig::STATUS_UPLOADED,
-                BankStatementConfig::STATUS_PARSING,
-                BankStatementConfig::STATUS_PARSED,
-            ])
-            ->latest()
-            ->first();
+        // A dashboard link can point to an older upload that is still processing.
+        $pending = BankStatementImport::forUser((int) Auth::id())->pending();
+        $importId = request()->integer('import');
+        $this->currentImport = ($importId ? (clone $pending)->find($importId) : null)
+            ?? $pending->latest()->orderByDesc('id')->first();
 
         $this->lastCommittedImport = BankStatementImport::forUser((int) Auth::id())
             ->where('status', BankStatementConfig::STATUS_COMMITTED)

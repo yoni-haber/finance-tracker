@@ -687,6 +687,35 @@ final class TransactionManagerTest extends TestCase
                 && $transactions->every(fn ($t): bool => $t->category_id === $category->id));
     }
 
+    public function test_uncategorised_filter_matches_the_dashboard_and_works_in_history_and_search(): void
+    {
+        Carbon::setTestNow('2026-12-16');
+        $user = User::factory()->create();
+        $category = Category::factory()->for($user)->expense()->create();
+        $user->transactions()->createMany([
+            ['type' => 'income', 'date' => '2026-11-10', 'description' => 'Regular deposit', 'amount' => 10, 'is_recurring' => true, 'frequency' => 'monthly'],
+            ['type' => 'expense', 'date' => '2026-12-21', 'description' => 'Scheduled expense', 'amount' => 7],
+            ['type' => 'expense', 'date' => '2026-12-12', 'description' => 'Regular bill', 'amount' => 1, 'category_id' => $category->id],
+        ]);
+
+        Livewire::withQueryParams(['category' => Transaction::FILTER_UNCATEGORISED])
+            ->actingAs($user)->test(TransactionManager::class)
+            ->assertSet('filterParentCategory', Transaction::FILTER_UNCATEGORISED)
+            ->assertSee('Regular deposit')->assertSee('Scheduled expense')->assertDontSee('Regular bill')
+            ->set('filterType', Transaction::TYPE_EXPENSE)
+            ->assertSee('Scheduled expense')->assertDontSee('Regular deposit')
+            ->set('filterType', null)->set('scope', 'all')
+            ->assertViewHas('transactions', fn ($rows): bool => $rows->total() === 2)
+            ->set('search', 'Regular')
+            ->assertViewHas('transactions', fn ($rows): bool => $rows->total() === 2)
+            ->assertSee('Regular deposit')->assertDontSee('Regular bill')
+            ->call('clearFilters')
+            ->assertSee('Regular bill')
+            ->set('filterParentCategory', Transaction::FILTER_UNCATEGORISED)
+            ->set('filterParentCategory', $category->id)
+            ->assertSee('Regular bill')->assertDontSee('Regular deposit');
+    }
+
     public function test_query_parameters_initialise_transaction_filters(): void
     {
         $user = User::factory()->create();

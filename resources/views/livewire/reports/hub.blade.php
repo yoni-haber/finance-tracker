@@ -2,7 +2,11 @@
     <header class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div class="min-w-0 flex-1">
             <h1 class="app-page-title">Reports</h1>
-            <p class="mt-2 text-sm app-muted">See where your money changed, how plans held up, and how your net worth moved.</p>
+            <p class="mt-2 text-sm app-muted">{{ match ($transactionMode) {
+                'actual' => 'Includes recurring transactions through today, ' . today()->format('j M') . '.',
+                'recorded' => 'Saved entries only. Recurring schedules are not expanded.',
+                default => 'Includes scheduled transactions through ' . today()->endOfMonth()->format('j M') . '.',
+            } }}</p>
         </div>
         <div class="flex w-full flex-col gap-4 sm:w-auto sm:flex-row sm:items-end lg:shrink-0" role="group" aria-label="Report controls">
             <div class="min-w-0">
@@ -16,7 +20,8 @@
             <div class="min-w-0">
                 <label for="report-mode" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide app-muted">Transaction data</label>
                 <select id="report-mode" wire:model.live="transactionMode" class="app-field w-full text-sm">
-                    <option value="projected">Include recurring schedule</option>
+                    <option value="actual">Actual to date</option>
+                    <option value="projected">Projected month-end</option>
                     <option value="recorded">Recorded entries only</option>
                 </select>
             </div>
@@ -35,7 +40,7 @@
 
     <section class="app-card p-4 sm:p-6" aria-labelledby="cash-flow-heading">
         <div class="flex flex-wrap items-start justify-between gap-4">
-            <div><h2 id="cash-flow-heading" class="text-lg font-semibold">Cash flow over time</h2><p class="mt-1 text-sm app-muted">Income, spending, investing, and calculated savings for each month.</p></div>
+            <div><h2 id="cash-flow-heading" class="text-lg font-semibold">Cash flow over time</h2><p class="mt-1 text-sm app-muted">Savings equal income minus spending and investments.</p></div>
             @if (count($chartData['labels']) > 1)<div class="rounded-xl bg-zinc-50 px-4 py-2 text-sm dark:bg-zinc-800"><span class="block text-xs app-muted">Change in savings from previous month</span><strong class="tabular-nums {{ $insights['monthChange'] < 0 ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400' }}">{{ $insights['monthChange'] > 0 ? '+' : ($insights['monthChange'] < 0 ? '−' : '') }}£{{ \App\Support\Money::formatPennies(abs($insights['monthChange'])) }}</strong></div>@endif
         </div>
         @if ($insights['income'] !== 0 || $insights['spending'] !== 0 || $insights['invested'] !== 0 || $insights['savings'] !== 0)
@@ -49,7 +54,7 @@
     <div class="grid gap-5 xl:grid-cols-2">
         <section class="app-card min-w-0 p-4 sm:p-6" aria-labelledby="category-changes-heading">
             <h2 id="category-changes-heading" class="text-lg font-semibold">Where spending changed</h2>
-            <p class="mt-1 text-sm app-muted">{{ $chartData['labels'][count($chartData['labels']) - 1] }} compared with {{ $comparisonMonthLabel }}. Top six spending categories by activity. {{ $transactionMode === 'projected' ? 'The current month includes scheduled recurring occurrences.' : 'Only saved entries are counted.' }}</p>
+            <p class="mt-1 text-sm app-muted">{{ $chartData['labels'][count($chartData['labels']) - 1] }} compared with {{ $comparisonMonthLabel }}. Top six spending categories by activity. {{ $transactionMode === 'projected' ? 'This month is projected.' : ($transactionMode === 'actual' ? 'This month runs through today.' : '') }}</p>
             @if ($categoryChanges)
                 <div class="mt-4 divide-y divide-app-border">
                     @foreach ($categoryChanges as $row)
@@ -63,10 +68,14 @@
 
         <section class="app-card min-w-0 p-4 sm:p-6" aria-labelledby="budgets-heading">
             <h2 id="budgets-heading" class="text-lg font-semibold">Spending budget performance</h2>
-            <p class="mt-1 text-sm app-muted">Planned limits and actuals for spending categories. Current month spending is through today.</p>
+            <p class="mt-1 text-sm app-muted">{{ match ($transactionMode) {
+                'actual' => 'Spending in budgeted categories through today.',
+                'recorded' => 'Saved entries in budgeted categories for the selected months.',
+                default => 'Spending in budgeted categories includes the current month’s projection.',
+            } }}</p>
             @if ($budgetData['hasBudgets'])
                 <div class="relative mt-5 h-64 sm:h-88"><div class="absolute inset-0"><canvas id="budgetPerformanceChart" wire:ignore data-chart-data='@json($budgetData)' role="img" aria-label="Monthly planned budget and spending chart" aria-describedby="budget-data"></canvas></div></div>
-                <details id="budget-data" class="mt-4 text-sm"><summary class="cursor-pointer font-medium">View monthly budget data</summary><div class="mt-2 overflow-x-auto"><table class="app-chart-data-table divide-y divide-app-border"><thead><tr><th class="py-2 text-left">Month</th><th class="py-2 text-right">Planned</th><th class="py-2 text-right">Spent</th></tr></thead><tbody class="divide-y divide-app-border">@foreach ($budgetData['labels'] as $index => $label)<tr><td class="py-2">{{ $label }}</td><td class="py-2 text-right tabular-nums">{{ \App\Support\Money::format($budgetData['planned'][$index]) }}</td><td class="py-2 text-right tabular-nums">{{ \App\Support\Money::format($budgetData['spent'][$index]) }}</td></tr>@endforeach</tbody></table></div></details>
+                <details id="budget-data" class="mt-4 text-sm"><summary class="cursor-pointer font-medium">View monthly budget data</summary><div class="mt-2 overflow-x-auto"><table class="app-chart-data-table divide-y divide-app-border"><thead><tr><th class="py-2 text-left">Month</th><th class="py-2 text-right">Planned</th><th class="py-2 text-right">Spending</th></tr></thead><tbody class="divide-y divide-app-border">@foreach ($budgetData['labels'] as $index => $label)<tr><td class="py-2">{{ $label }}</td><td class="py-2 text-right tabular-nums">{{ \App\Support\Money::format($budgetData['planned'][$index]) }}</td><td class="py-2 text-right tabular-nums">{{ \App\Support\Money::format($budgetData['spent'][$index]) }}</td></tr>@endforeach</tbody></table></div></details>
             @else
                 <div class="app-empty mt-4">No spending budgets in this range. <a href="{{ route('budgets') }}" class="app-link">Set a budget</a> to compare plans with spending.</div>
             @endif

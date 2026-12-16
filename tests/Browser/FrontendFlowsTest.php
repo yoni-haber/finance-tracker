@@ -126,7 +126,7 @@ it('saves and clears one dashboard notepad without refreshing charts', function 
     expect(Note::where('user_id', $user->id)->exists())->toBeFalse();
 });
 
-it('keeps the notepad beside payments and usable on small screens', function (int $width, bool $dark): void {
+it('keeps the notepad below payments and usable on small screens', function (int $width, bool $dark): void {
     $user = User::factory()->withoutTwoFactor()->create();
     $body = "Remember to compare renewal quotes.\nCall the bank before Friday.\n" . str_repeat('LongReminder', 150);
     $user->note()->create(['body' => $body]);
@@ -139,11 +139,27 @@ it('keeps the notepad beside payments and usable on small screens', function (in
         ->assertSee(now()->subMonthNoOverflow()->format('F Y') . ' overview')
         ->assertValue('#dashboard-note-body', $body . "\nUnsaved thought")
         ->assertScript('document.documentElement.scrollWidth <= window.innerWidth', true)
-        ->assertScript('(() => { const notes = document.querySelector("section[aria-labelledby=dashboard-notes-heading]").getBoundingClientRect(); const payments = document.querySelector("section[aria-labelledby=dashboard-upcoming-heading]").getBoundingClientRect(); return window.innerWidth >= 1024 ? Math.abs(notes.top - payments.top) < 2 && notes.right < payments.left && Math.abs(notes.width - payments.width) < 2 : notes.bottom < payments.top; })()', true)
+        ->assertScript(<<<'JS'
+            (() => {
+                const card = name => document.querySelector(`section[aria-labelledby="dashboard-${name}-heading"]`).getBoundingClientRect();
+                const notes = card('notes');
+                const payments = card('upcoming');
+                const activity = card('activity');
+                const attention = card('attention');
+
+                if (window.innerWidth < 768) {
+                    return attention.bottom < payments.top && payments.bottom < activity.top && activity.bottom < notes.top;
+                }
+
+                const gap = activity.top - attention.bottom;
+                return gap > 0 && Math.abs(notes.top - payments.bottom - gap) < 1
+                    && Math.abs(notes.left - payments.left) < 1 && activity.right < notes.left;
+            })()
+            JS, true)
         ->assertScript('(() => { const note = document.querySelector("#dashboard-note-body"); return note.scrollWidth <= note.clientWidth; })()', true)
         ->assertScript('document.querySelector("section[aria-labelledby=dashboard-notes-heading] button").innerText.trim()', 'Save note');
     $webpage->script('document.querySelector("#dashboard-note-body").scrollTop = 0');
-    $webpage->screenshotElement('div.grid:has(> section[aria-labelledby="dashboard-notes-heading"])', 'notepad-' . $width . '-' . ($dark ? 'dark' : 'light'))
+    $webpage->screenshotElement('div.grid:has(> section[aria-labelledby="dashboard-attention-heading"])', 'notepad-' . $width . '-' . ($dark ? 'dark' : 'light'))
         ->click('#dashboard-note-body')
         ->keys('#dashboard-note-body', 'Tab')
         ->assertScript('document.activeElement?.innerText?.trim()', 'Save note')
@@ -152,11 +168,37 @@ it('keeps the notepad beside payments and usable on small screens', function (in
         ->assertNoJavaScriptErrors();
 })->with([[1440, false], [1440, true], [390, false], [390, true]]);
 
+it('keeps transaction fields at least 16px in both orientations to prevent iPhone focus zoom', function (): void {
+    $user = User::factory()->withoutTwoFactor()->create();
+    $webpage = loginForBrowserTest($user)
+        ->resize(402, 874)
+        ->click('New transaction')
+        ->assertVisible('#transaction-amount')
+        ->click('Repeat this transaction')
+        ->assertVisible('#transaction-frequency')
+        ->click('Set an end date')
+        ->assertVisible('#transaction-recurrence-end');
+
+    // The computed font size is the part of Safari's focus zoom behaviour we can test in Chromium.
+    foreach ([[402, 874], [874, 402]] as [$width, $height]) {
+        $webpage->resize($width, $height)
+            ->assertScript(<<<'JS'
+                ['amount', 'direction', 'date', 'category', 'description', 'frequency', 'recurrence-end', 'search']
+                    .every(name => parseFloat(getComputedStyle(document.getElementById('transaction-' + name)).fontSize) >= 16)
+                JS, true)
+            ->assertScript('document.querySelector("dialog[open]").scrollWidth <= document.querySelector("dialog[open]").clientWidth', true);
+    }
+
+    $webpage->resize(1440, 900)
+        ->assertScript('getComputedStyle(document.querySelector("#transaction-amount")).fontSize', '14px')
+        ->assertNoJavaScriptErrors();
+});
+
 it('shows focused validation and saves a transaction from its modal', function (): void {
     $user = User::factory()->withoutTwoFactor()->create();
     $webpage = loginForBrowserTest($user)
-        ->click('Transactions')
-        ->click('[data-header-actions="right"] button:has-text("New transaction")')
+        ->click('New transaction')
+        ->assertPathIs('/transactions')
         ->assertVisible('dialog[open]');
 
     $webpage->click('dialog[open] button[type="submit"]')

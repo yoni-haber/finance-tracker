@@ -55,8 +55,8 @@ final class BudgetManagerTest extends TestCase
         $user->transactions()->create(['category_id' => $investment->id, 'type' => Transaction::TYPE_EXPENSE, 'amount' => '30.00', 'date' => '2026-09-05']);
 
         Livewire::actingAs($user)->test(BudgetManager::class)
-            ->assertViewHas('budgetTotals', ['planned' => 30000, 'spent' => 28000, 'remaining' => 2000])
-            ->assertViewHas('investmentTotals', ['target' => 2000, 'invested' => 3000, 'toGoal' => 0])
+            ->assertViewHas('budgetTotals', ['planned' => 30000, 'spent' => 28000, 'projected' => 28000, 'remaining' => 2000])
+            ->assertViewHas('investmentTotals', ['target' => 2000, 'invested' => 3000, 'projected' => 3000, 'toGoal' => 0])
             ->assertViewHas('budgetSummaries', fn ($rows): bool => $rows->firstWhere('category_id', $investment->id)['over'] === '0.00')
             ->assertViewHas('budgetRows', fn ($rows): bool => $rows->pluck('summary.category')->all() === ['Housing', 'Food', 'A Investments'])
             ->assertSee('£300.00')
@@ -503,6 +503,7 @@ final class BudgetManagerTest extends TestCase
             'category' => 'Food', 'category_id' => $parent->id, 'budget' => '100.00', 'actual' => '70.30',
             'remaining' => '29.70', 'over' => '0.00', 'overspent' => false,
             'percent' => 70, 'barPercent' => 70, 'status' => 'safe', 'isInvestment' => false, 'goalMet' => false,
+            'projected' => '189.30', 'projectedBalancePennies' => -8930, 'projectedOverspent' => true,
         ];
 
         Livewire::actingAs($user)->test(BudgetManager::class)
@@ -510,6 +511,8 @@ final class BudgetManagerTest extends TestCase
             ->assertSee('investment goals for May 2024')
             ->assertSee('£70.30')
             ->assertSee('£29.70 remaining')
+            ->assertSee('£189.30')
+            ->assertSee('£89.30 over limit')
             ->assertSee('70% used')
             ->assertSeeHtml('aria-label="Food budget used"')
             ->assertSeeHtml('width: 70%');
@@ -618,11 +621,17 @@ final class BudgetManagerTest extends TestCase
         ]);
 
         $testable = Livewire::actingAs($user)->test(BudgetManager::class);
-        $testable->assertViewHas('budgetSummaries', fn ($summaries): bool => $summaries->sole()['actual'] === '40.00');
+        $testable->assertViewHas('budgetSummaries', fn ($summaries): bool => $summaries->sole()['actual'] === '40.00')
+            ->assertSee('Month total')
+            ->assertDontSee('Projected month-end');
         $testable->set('periodMonth', 6)
             ->assertViewHas('budgetSummaries', fn ($summaries): bool => $summaries->sole()['actual'] === '0.00')
             ->assertSee('investment goals for June 2024')
-            ->assertSee('£100.00 remaining');
+            ->assertSee('Projected month-end')
+            ->assertSee('£90.00')
+            ->assertSee('£10.00 left')
+            ->assertDontSee('Actual to date')
+            ->assertDontSee('£100.00 remaining');
     }
 
     public function test_render_filters_by_month_and_year(): void
@@ -983,8 +992,8 @@ final class BudgetManagerTest extends TestCase
         ]);
 
         Livewire::actingAs($user)->test(BudgetManager::class)
-            ->assertViewHas('budgetTotals', ['planned' => 8000, 'spent' => 3000, 'remaining' => 5000])
-            ->assertViewHas('investmentTotals', ['target' => 10000, 'invested' => 5000, 'toGoal' => 5000])
+            ->assertViewHas('budgetTotals', ['planned' => 8000, 'spent' => 3000, 'projected' => 3000, 'remaining' => 5000])
+            ->assertViewHas('investmentTotals', ['target' => 10000, 'invested' => 5000, 'projected' => 10000, 'toGoal' => 5000])
             ->assertViewHas('budgetSummaries', fn ($rows): bool => $rows->firstWhere('category_id', $investment->id)['actual'] === '50.00'
                 && $rows->firstWhere('category_id', $investment->id)['remaining'] === '50.00'
                 && !$rows->firstWhere('category_id', $investment->id)['goalMet'])
@@ -993,7 +1002,7 @@ final class BudgetManagerTest extends TestCase
 
         Carbon::setTestNow('2024-06-01');
         Livewire::actingAs($user)->test(BudgetManager::class)
-            ->assertViewHas('investmentTotals', ['target' => 10000, 'invested' => 10000, 'toGoal' => 0])
+            ->assertViewHas('investmentTotals', ['target' => 10000, 'invested' => 10000, 'projected' => 10000, 'toGoal' => 0])
             ->assertSee('Goal met');
     }
 }

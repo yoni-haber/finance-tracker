@@ -79,7 +79,7 @@ final class ReportInsights
     }
 
     /**
-     * @param Collection<int, Transaction> $transactions
+     * @param Collection<int, Transaction> $transactions Already scoped to the report's cutoff and recurrence mode.
      * @return array{labels: list<string>, planned: list<float>, spent: list<float>, hasBudgets: bool}
      */
     public static function budgets(int $userId, Collection $transactions, CarbonImmutable $endMonth, int $monthsCount): array
@@ -105,7 +105,8 @@ final class ReportInsights
 
             $result['labels'][] = $month->format('M Y');
             $result['planned'][] = (float) ($progress->sum(fn (array $row): int => Money::normalize($row['budget'])) / 100);
-            $result['spent'][] = (float) ($progress->sum(fn (array $row): int => Money::normalize($row['actual'])) / 100);
+            // Use the full input for each month. A second cutoff here would exclude future entries from month-end reports.
+            $result['spent'][] = (float) ($progress->sum(fn (array $row): int => Money::normalize($row['projected'])) / 100);
             $result['hasBudgets'] = $result['hasBudgets'] || $budgets->isNotEmpty();
         }
 

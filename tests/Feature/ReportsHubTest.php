@@ -245,6 +245,28 @@ final class ReportsHubTest extends TestCase
             ->assertViewHas('categoryChanges', []);
     }
 
+    public function test_report_mode_applies_the_same_cutoff_to_cash_flow_categories_and_budgets(): void
+    {
+        Carbon::setTestNow('2024-05-15');
+        $user = User::factory()->create();
+        $food = Category::factory()->for($user)->expense()->create(['name' => 'Food']);
+        Budget::factory()->for($user)->for($food)->create(['month' => 5, 'year' => 2024, 'amount' => 100]);
+        $user->transactions()->createMany([
+            ['type' => 'expense', 'category_id' => $food->id, 'amount' => 10, 'date' => '2024-05-01', 'is_recurring' => true, 'frequency' => 'weekly'],
+            ['type' => 'expense', 'category_id' => $food->id, 'amount' => 25, 'date' => '2024-05-31'],
+        ]);
+
+        $report = Livewire::actingAs($user)->test(ReportsHub::class)->set('range', '3_months');
+        foreach (['projected' => 75, 'actual' => 30, 'recorded' => 35] as $mode => $spending) {
+            $report->set('transactionMode', $mode)
+                ->assertSet('transactionMode', $mode)
+                ->assertViewHas('chartData', fn (array $chart): bool => $chart['spending'][2] === (float) $spending)
+                ->assertViewHas('insights', fn (array $data): bool => $data['spending'] === $spending * 100)
+                ->assertViewHas('categoryChanges', fn (array $changes): bool => $changes[0]['current'] === $spending * 100)
+                ->assertViewHas('budgetData', fn (array $data): bool => $data['spent'][2] === (float) $spending);
+        }
+    }
+
     public function test_recorded_mode_excludes_generated_recurring_occurrences(): void
     {
         Carbon::setTestNow('2024-06-15');

@@ -65,7 +65,7 @@ class ReportsHub extends Component
 
     public function updatedTransactionMode(): void
     {
-        if (!in_array($this->transactionMode, ['projected', 'recorded'], true)) {
+        if (!in_array($this->transactionMode, ['actual', 'projected', 'recorded'], true)) {
             $this->transactionMode = 'projected';
         }
 
@@ -82,14 +82,13 @@ class ReportsHub extends Component
             default => 12,
         };
         $firstMonth = $endMonth->subMonths($monthsCount - 1);
-        $projected = $this->transactionMode === 'projected';
-
-        $this->chartData = CashFlowSeries::endingAt($userId, $endMonth->month, $endMonth->year, $monthsCount, $projected);
         $transactionStart = $monthsCount === 1 ? $firstMonth->subMonth() : $firstMonth;
-        $transactions = $projected
-            ? TransactionReport::projectedForRange($userId, $transactionStart->startOfMonth(), $endMonth->endOfMonth())
-            : TransactionReport::recordedForRange($userId, $transactionStart->startOfMonth(), $endMonth->endOfMonth());
+        $cutoff = $this->transactionMode === 'actual' ? CarbonImmutable::now()->endOfDay() : $endMonth->endOfMonth();
+        $transactions = $this->transactionMode === 'recorded'
+            ? TransactionReport::recordedForRange($userId, $transactionStart, $cutoff)
+            : TransactionReport::projectedForRange($userId, $transactionStart, $cutoff);
 
+        $this->chartData = CashFlowSeries::fromTransactions($transactions, $endMonth, $monthsCount);
         $this->insights = ReportInsights::summary($this->chartData);
         $this->categoryChanges = ReportInsights::categoryChanges($transactions, $endMonth);
         $this->budgetData = ReportInsights::budgets($userId, $transactions, $endMonth, $monthsCount);
