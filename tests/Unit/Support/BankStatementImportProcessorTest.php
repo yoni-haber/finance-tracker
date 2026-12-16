@@ -13,10 +13,13 @@ use App\Support\BankStatement\BankStatementImportProcessor;
 use App\Support\BankStatement\DuplicateDetector;
 use App\Support\BankStatement\TransactionRowParser;
 use App\Support\BankStatementConfig;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use ReflectionMethod;
 use RuntimeException;
 use Tests\TestCase;
@@ -303,6 +306,72 @@ final class BankStatementImportProcessorTest extends TestCase
             ->once()
             ->with('Bank statement parsing failed', Mockery::on(fn ($context): bool => $context['import_id'] === $import->id
                 && $context['error'] === sprintf('CSV file not found - statements/%d.csv', $import->id)));
+    }
+
+    public function test_unreadable_statement_stream_raises_an_error_without_leaving_a_temporary_file(): void
+    {
+        $import = BankStatementImport::factory()->create();
+        $path = sprintf('statements/%d.csv', $import->id);
+        $disk = $this->createMock(Filesystem::class);
+        $disk->expects($this->once())->method('exists')->with($path)->willReturn(true);
+        $disk->expects($this->once())->method('readStream')->with($path)->willReturn(null);
+        Storage::shouldReceive('disk')->with(BankStatementConfig::statementsDisk())->andReturn($disk);
+        $pattern = sys_get_temp_dir() . '/statement_*';
+        $before = glob($pattern) ?: [];
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessageIs('Unable to read statement file from disk: ' . $path);
+
+        try {
+            new BankStatementImportProcessor($import)->process();
+        } finally {
+            $this->assertSame([], array_diff(glob($pattern) ?: [], $before));
+        }
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_temporary_file_creation_failure_closes_the_statement_stream(): void
+    {
+        require __DIR__ . '/../../Fixtures/statement-temp-file.php';
+
+        $import = BankStatementImport::factory()->create();
+        $stream = fopen('php://memory', 'r');
+        $disk = $this->createStub(Filesystem::class);
+        $disk->method('exists')->willReturn(true);
+        $disk->method('readStream')->willReturn($stream);
+        Storage::shouldReceive('disk')->andReturn($disk);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessageIs('Unable to create a temporary file for statement parsing.');
+
+        try {
+            new BankStatementImportProcessor($import)->process();
+        } finally {
+            $this->assertIsClosedResource($stream);
+        }
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_import_fails_if_the_local_copy_is_gone_when_the_reader_opens_it(): void
+    {
+        require __DIR__ . '/../../Fixtures/statement-temp-file.php';
+
+        // The stream disappears as soon as the write handle closes.
+        define('STATEMENT_TEMP_PATH', 'php://temp');
+        Log::spy();
+        $import = BankStatementImport::factory()->create();
+        Storage::fake(BankStatementConfig::statementsDisk())
+            ->put(sprintf('statements/%d.csv', $import->id), "Date,Description,Amount\n01/01/2026,Test,100.00");
+
+        $this->assertFalse(new BankStatementImportProcessor($import)->process());
+        $this->assertSame(BankStatementConfig::STATUS_FAILED, $import->refresh()->status);
+        $this->assertCount(0, $import->importedTransactions);
+        Log::shouldHaveReceived('error')->once()->with('Bank statement parsing failed', [
+            'import_id' => $import->id,
+            'error' => 'CSV file not found - CSV file not found: php://temp',
+        ]);
     }
 
     public function test_cleans_up_temporary_file_after_processing(): void

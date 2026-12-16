@@ -269,6 +269,21 @@ final class DashboardTest extends TestCase
             ->assertSee('£450.00');
     }
 
+    public function test_future_activity_shows_only_the_first_five_scheduled_dates_in_order(): void
+    {
+        Carbon::setTestNow('2026-12-15');
+        $user = User::factory()->create(['selected_month' => 1, 'selected_year' => 2027]);
+        $user->transactions()->createMany([
+            ['type' => 'income', 'amount' => 400, 'date' => '2027-01-31'],
+            ['type' => 'expense', 'amount' => 35, 'date' => '2027-01-01', 'is_recurring' => true, 'frequency' => 'weekly'],
+        ]);
+
+        Livewire::actingAs($user)->test(Dashboard::class)
+            ->assertViewHas('recentTransactions', fn ($rows): bool => $rows->pluck('date')->map->toDateString()->all() === [
+                '2027-01-01', '2027-01-08', '2027-01-15', '2027-01-22', '2027-01-29',
+            ]);
+    }
+
     public function test_forecast_risk_ranks_after_actual_overruns_but_before_near_limits(): void
     {
         Carbon::setTestNow('2024-05-15');

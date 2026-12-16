@@ -36,6 +36,22 @@ final class UserTest extends TestCase
         $this->assertTrue($user->transactions->every(fn ($transaction) => $transaction->user->is($user)));
     }
 
+    public function test_planned_payments_belong_only_to_their_owner(): void
+    {
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $payment = $owner->plannedPayments()->create([
+            'name' => 'Council tax',
+            'amount' => '180.00',
+            'first_due_on' => '2026-11-01',
+            'frequency' => 'once',
+        ]);
+
+        $this->assertTrue($payment->user->is($owner));
+        $this->assertTrue($owner->plannedPayments->sole()->is($payment));
+        $this->assertTrue($other->plannedPayments->isEmpty());
+    }
+
     public function test_user_has_many_categories(): void
     {
         $user = User::factory()->create();

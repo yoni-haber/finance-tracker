@@ -79,7 +79,9 @@ final class UpcomingPaymentsTest extends TestCase
         $this->assertSame(1, $plan->refresh()->completed_occurrences);
         $testable->call('undo', $plan->id)->assertSee('25 Nov 2026');
         $testable->call('confirmDelete', $plan->id)->assertDispatched('open-delete-planned-payment-modal');
-        $testable->call('resetDelete')->assertSet('deletingId', null);
+        $testable->call('resetDelete')->assertSet('deletingId', null)
+            ->call('delete')->assertNotDispatched('close-delete-planned-payment-modal');
+        $this->assertModelExists($plan);
         $this->assertDatabaseCount('planned_payments', 1);
         $testable->call('confirmDelete', $plan->id);
         $testable->call('delete')->assertDispatched('close-delete-planned-payment-modal');

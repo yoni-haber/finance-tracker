@@ -112,15 +112,23 @@ it('saves and clears one dashboard notepad without refreshing charts', function 
 
     expect($user->note()->sole()->body)->toBe("Compare renewal quotes\nCall the bank");
     $pendingAwaitablePage->type('#dashboard-note-body', 'Call the bank tomorrow')
+        ->assertSee('Unsaved changes')
+        ->assertDontSee('Note saved.')
         ->click('button:has-text("Save note")')
         ->assertSee('Note saved.')
+        ->assertDontSee('Unsaved changes')
+        ->assertScript('document.querySelector("#dashboard-note-body").defaultValue', 'Call the bank tomorrow')
         ->assertScript('window.noteChartRefreshes', 0);
     expect($user->note()->count())->toBe(1);
     expect($user->note()->sole()->body)->toBe('Call the bank tomorrow');
 
-    $pendingAwaitablePage->type('#dashboard-note-body', '')
+    $pendingAwaitablePage->click('#dashboard-note-body')
+        ->keys('#dashboard-note-body', ['ControlOrMeta+a', 'Backspace'])
+        ->assertValue('#dashboard-note-body', '')
+        ->assertSee('Unsaved changes')
         ->click('button:has-text("Save note")')
         ->assertSee('Note cleared.')
+        ->assertValue('#dashboard-note-body', '')
         ->assertScript('window.noteChartRefreshes', 0)
         ->assertNoJavaScriptErrors();
     expect(Note::where('user_id', $user->id)->exists())->toBeFalse();

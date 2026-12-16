@@ -125,12 +125,6 @@ readonly class BankStatementImportProcessor
      */
     private function copyToLocalTempFile(Filesystem $filesystem, string $path): string
     {
-        $tempPath = tempnam(sys_get_temp_dir(), 'statement_');
-
-        if ($tempPath === false) {
-            throw new RuntimeException('Unable to create a temporary file for statement parsing.');
-        }
-
         $stream = $filesystem->readStream($path);
 
         if (!is_resource($stream)) {
@@ -138,6 +132,12 @@ readonly class BankStatementImportProcessor
         }
 
         try {
+            $tempPath = tempnam(sys_get_temp_dir(), 'statement_');
+
+            if ($tempPath === false) {
+                throw new RuntimeException('Unable to create a temporary file for statement parsing.');
+            }
+
             file_put_contents($tempPath, $stream);
         } finally {
             fclose($stream);
