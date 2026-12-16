@@ -12,20 +12,16 @@
             </a>
 
             <flux:navlist variant="outline">
-                <flux:navlist.group :heading="__('Overview')" class="grid">
-                    <flux:navlist.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>{{ __('Dashboard') }}</flux:navlist.item>
-                </flux:navlist.group>
-                <flux:navlist.group :heading="__('Manage')" class="grid">
-                    <flux:navlist.item icon="banknotes" :href="route('transactions')" :current="request()->routeIs('transactions')" wire:navigate>{{ __('Transactions') }}</flux:navlist.item>
-                    <flux:navlist.item icon="wallet" :href="route('budgets')" :current="request()->routeIs('budgets')" wire:navigate>{{ __('Budgets') }}</flux:navlist.item>
-                    <flux:navlist.item icon="tag" :href="route('categories')" :current="request()->routeIs('categories')" wire:navigate>{{ __('Categories') }}</flux:navlist.item>
-                    <flux:navlist.item icon="arrow-up-tray" :href="route('statements.import')" :current="request()->routeIs('statements.*')" wire:navigate>{{ __('Import Statements') }}</flux:navlist.item>
-                </flux:navlist.group>
-                <flux:navlist.group :heading="__('Insights')" class="grid">
-                    <flux:navlist.item icon="calendar-days" :href="route('upcoming-payments')" :current="request()->routeIs('upcoming-payments')" wire:navigate>{{ __('Upcoming Payments') }}</flux:navlist.item>
-                    <flux:navlist.item icon="presentation-chart-line" :href="route('net-worth')" :current="request()->routeIs('net-worth')" wire:navigate>{{ __('Net Worth') }}</flux:navlist.item>
-                    <flux:navlist.item icon="presentation-chart-bar" :href="route('reports')" :current="request()->routeIs('reports')" wire:navigate>{{ __('Reports') }}</flux:navlist.item>
-                </flux:navlist.group>
+                <flux:navlist.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>{{ __('Dashboard') }}</flux:navlist.item>
+                <flux:navlist.item icon="banknotes" :href="route('transactions')" :current="request()->routeIs('transactions')" wire:navigate>{{ __('Transactions') }}</flux:navlist.item>
+                <flux:navlist.item icon="wallet" :href="route('budgets')" :current="request()->routeIs('budgets')" wire:navigate>{{ __('Budgets') }}</flux:navlist.item>
+                <flux:navlist.item icon="calendar-days" :href="route('upcoming-payments')" :current="request()->routeIs('upcoming-payments')" wire:navigate>{{ __('Upcoming Payments') }}</flux:navlist.item>
+                <hr class="my-2 border-app-border" />
+                <flux:navlist.item icon="presentation-chart-line" :href="route('net-worth')" :current="request()->routeIs('net-worth')" wire:navigate>{{ __('Net Worth') }}</flux:navlist.item>
+                <flux:navlist.item icon="presentation-chart-bar" :href="route('reports')" :current="request()->routeIs('reports')" wire:navigate>{{ __('Reports') }}</flux:navlist.item>
+                <hr class="my-2 border-app-border" />
+                <flux:navlist.item icon="tag" :href="route('categories')" :current="request()->routeIs('categories')" wire:navigate>{{ __('Categories') }}</flux:navlist.item>
+                <flux:navlist.item icon="arrow-up-tray" :href="route('statements.import')" :current="request()->routeIs('statements.*')" wire:navigate>{{ __('Import Statements') }}</flux:navlist.item>
             </flux:navlist>
 
             <flux:spacer />

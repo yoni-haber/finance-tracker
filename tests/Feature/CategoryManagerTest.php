@@ -57,6 +57,9 @@ final class CategoryManagerTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(CategoryManager::class)
+            ->assertDontSee('Your category structure')
+            ->assertDontSee('Subcategories sit under their parent')
+            ->assertSeeHtmlInOrder(['category-income-heading', 'category-expenses-heading'])
             ->assertSeeHtml('href="' . str_replace('&', '&amp;', route('transactions', ['scope' => 'all', 'category' => $parent->id])) . '"')
             ->assertSeeHtml('href="' . str_replace('&', '&amp;', route('transactions', ['scope' => 'all', 'category' => $parent->id, 'subcategory' => $child->id])) . '"')
             ->assertSee('2 transactions total')

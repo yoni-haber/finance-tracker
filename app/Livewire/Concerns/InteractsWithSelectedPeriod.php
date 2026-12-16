@@ -22,17 +22,19 @@ trait InteractsWithSelectedPeriod
 
     public function mountInteractsWithSelectedPeriod(): void
     {
-        $period = $this->currentSelectedPeriod();
-        $this->periodMonth = $period->month;
-        $this->periodYear = $period->year;
+        $this->applyPeriod($this->currentSelectedPeriod());
     }
 
     #[On('period-changed')]
     public function updateSelectedPeriod(int $month, int $year): void
     {
-        $selectedPeriod = SelectedPeriod::clamp($month, $year);
-        $this->periodMonth = $selectedPeriod->month;
-        $this->periodYear = $selectedPeriod->year;
+        $this->applyPeriod(SelectedPeriod::clamp($month, $year));
+    }
+
+    protected function applyPeriod(SelectedPeriod $period): void
+    {
+        $this->periodMonth = $period->month;
+        $this->periodYear = $period->year;
     }
 
     /** The selected period as a value object. */

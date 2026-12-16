@@ -1,18 +1,10 @@
 <div class="space-y-4">
-    <header class="mb-6 space-y-4">
-        <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div class="min-w-0">
-                <h1 class="app-page-title">Transactions</h1>
-                <p class="mt-2 text-sm app-muted">Find, review, and add the money moving through your accounts.</p>
-            </div>
+    <x-page-header title="Transactions">
+        <x-slot:period class="@min-[42rem]:order-none @min-[42rem]:w-auto">
             <livewire:period-selector :key="'transactions-period-selector'" />
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="ml-auto" data-header-actions="right">
-                <button type="button" wire:click="openModal" class="app-button-primary">+ New transaction</button>
-            </div>
-        </div>
-    </header>
+        </x-slot:period>
+        <button type="button" wire:click="openModal" class="app-button-primary max-sm:px-3 max-[22rem]:text-xs" data-new-transaction aria-keyshortcuts="N" title="New transaction (N)">+ New transaction</button>
+    </x-page-header>
     {{-- Status message --}}
     @if ($status !== '' || session()->has('status'))
         <div class="rounded-md bg-emerald-50 border border-emerald-200 px-4 py-3 dark:bg-emerald-900/20 dark:border-emerald-800" data-action-feedback role="status">
@@ -25,18 +17,24 @@
 
         {{-- Toolbar --}}
         <div class="space-y-3 border-b border-app-border p-4 sm:p-5">
-            <div class="flex flex-wrap items-center gap-3 text-sm">
-                <div class="w-full flex-1 sm:min-w-64">
+            <div class="flex flex-col gap-3 text-sm sm:flex-row sm:items-start">
+                <div class="min-w-0 flex-1">
                     <label for="transaction-search" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide app-muted">Search transactions</label>
                     <div class="relative">
                         <svg aria-hidden="true" class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" stroke-width="1.8"/><path d="m16 16 4 4" stroke-linecap="round" stroke-width="1.8"/></svg>
-                        <input id="transaction-search" type="search" wire:model.live.debounce.300ms="search" aria-describedby="transaction-search-help"
+                        <input id="transaction-search" type="search" wire:model.live.debounce.300ms="search"
                                placeholder="Description, category, or amount"
                                class="app-field w-full border-2 border-zinc-300 bg-white py-2 pl-10 pr-3 text-sm shadow-sm placeholder:text-zinc-500 hover:border-zinc-400 focus:border-emerald-600 dark:border-zinc-600 dark:bg-zinc-900 dark:hover:border-zinc-500" />
                     </div>
-                    <p id="transaction-search-help" class="mt-1.5 text-xs app-muted">Excludes future recurring occurrences</p>
                 </div>
-                <span wire:loading wire:target="search" role="status" class="text-xs text-zinc-500 dark:text-zinc-400">Searching…</span>
+                <div class="flex items-center gap-3 sm:block">
+                    <label for="transaction-search-scope" class="shrink-0 text-xs font-semibold uppercase tracking-wide app-muted sm:mb-1.5 sm:block">Search in</label>
+                    <select id="transaction-search-scope" wire:model.live="searchScope" class="app-field app-filter-select min-w-0 flex-1 sm:w-52">
+                        <option value="history">All history</option>
+                        <option value="month">{{ $periodLabel }}</option>
+                    </select>
+                </div>
+                <span wire:loading wire:target="search,searchScope" role="status" class="text-xs text-zinc-500 dark:text-zinc-400">Searching…</span>
             </div>
             <div class="flex flex-wrap items-center gap-2 text-sm">
                 <span class="mr-1 text-xs font-semibold uppercase tracking-wider app-muted">Filter by</span>
@@ -70,20 +68,24 @@
             @if ($filterImportId)<p class="text-xs app-muted">Showing transactions from imported statement #{{ $filterImportId }}. You can edit an entry here to correct it.</p>@endif
         </div>
 
-        @if ($showingAllDates)
-            <div class="flex flex-wrap items-center gap-3 border-b border-zinc-200 px-4 py-2 text-sm dark:border-zinc-700">
-                <span class="font-medium text-zinc-700 dark:text-zinc-200">{{ $searching ? 'Searching through today' : 'All recorded dates' }}</span>
-                <span class="text-zinc-500 dark:text-zinc-400">{{ $transactions->total() }} {{ \Illuminate\Support\Str::plural('result', $transactions->total()) }}</span>
-                @unless ($searching)
-                    <span class="app-muted">Recorded entries only; projected occurrences are excluded.</span>
-                @endunless
-                @if ($scope === 'all')
-                    <button type="button" wire:click="showSelectedMonth" class="app-link ml-auto">View selected month</button>
+        @php
+            $count = $showingAllDates ? $transactions->total() : $transactions->count();
+            $searchRange = $monthSearch ? $periodLabel . ', including scheduled entries' : 'All history through today';
+        @endphp
+        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-app-border px-4 py-2 text-xs app-muted sm:px-5">
+            <p role="status">
+                @if ($searching)
+                    {{ $count }} {{ \Illuminate\Support\Str::plural('result', $count) }} · {{ $searchRange }}
+                @elseif ($showingRecorded)
+                    {{ $count }} {{ \Illuminate\Support\Str::plural('transaction', $count) }} · All recorded dates · Projected occurrences excluded
+                @else
+                    {{ $count }} {{ \Illuminate\Support\Str::plural('transaction', $count) }} in the selected month
                 @endif
-            </div>
-        @endif
-
-        <p class="border-b border-app-border px-4 py-2 text-xs app-muted sm:px-5">{{ $showingAllDates ? $transactions->total() : $transactions->count() }} {{ \Illuminate\Support\Str::plural('transaction', $showingAllDates ? $transactions->total() : $transactions->count()) }} {{ $searching ? 'through today, including recurring occurrences' : ($showingRecorded ? 'recorded across all dates' : 'in the selected month') }}</p>
+            </p>
+            @if ($scope === 'all')
+                <button type="button" wire:click="showSelectedMonth" class="app-link text-sm">View selected month</button>
+            @endif
+        </div>
 
         {{-- Ledger table --}}
         <div class="hidden overflow-x-auto md:block">
@@ -94,7 +96,7 @@
                         <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Category</th>
                         <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Direction</th>
                         <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Amount</th>
-                        <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Notes</th>
+                        <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Description</th>
                         <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Actions</th>
                     </tr>
                 </thead>
@@ -123,7 +125,7 @@
                             <td class="px-3 py-2 text-right font-medium tabular-nums {{ $transaction->type === \App\Models\Transaction::TYPE_INCOME ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400' }}">
                                 £{{ number_format($transaction->amount, 2) }}
                             </td>
-                            <td class="px-3 py-2 max-w-xs truncate text-zinc-500 dark:text-zinc-400">{{ $transaction->description }}</td>
+                            <td class="px-3 py-2 max-w-xs truncate text-app-ink">{{ $transaction->description }}</td>
                             <td class="px-3 py-2 text-right whitespace-nowrap space-x-3">
                                 <button type="button" wire:click="edit({{ $transaction->id }})"
                                         wire:loading.attr="disabled" wire:target="edit({{ $transaction->id }})"
@@ -198,7 +200,8 @@
     <flux:modal
         name="transaction-form"
         @close="resetForm"
-        x-on:open-transaction-modal.window="$flux.modal('transaction-form').show(); $nextTick(() => { $el.querySelector('[data-transaction-heading]').focus({ preventScroll: true }); $el.querySelector('dialog').scrollTop = 0 })"
+        x-data="transactionForm"
+        x-on:open-transaction-modal.window="$flux.modal('transaction-form').show(); $nextTick(() => { $el.querySelector(focusTarget()).focus({ preventScroll: true }); $el.querySelector('dialog').scrollTop = 0; suggest() })"
         x-on:close-transaction-modal.window="$flux.modal('transaction-form').close()"
         focusable
         class="min-w-0 w-[calc(100vw-2rem)] max-w-2xl"
@@ -214,11 +217,21 @@
             <form wire:submit.prevent="save" class="space-y-5">
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div><label for="transaction-amount" class="app-form-label">Amount (£)</label><input id="transaction-amount" type="number" min="0" step="0.01" inputmode="decimal" wire:model="amount" placeholder="0.00" @error('amount') aria-invalid="true" aria-describedby="transaction-amount-error" @enderror class="app-field mt-1.5 w-full" />@error('amount') <p id="transaction-amount-error" class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror</div>
-                    <div><label for="transaction-direction" class="app-form-label">Direction</label><select id="transaction-direction" wire:model.live="type" @error('type') aria-invalid="true" aria-describedby="transaction-direction-error" @enderror class="app-field mt-1.5 w-full"><option value="{{ \App\Models\Transaction::TYPE_INCOME }}">Money in</option><option value="{{ \App\Models\Transaction::TYPE_EXPENSE }}">Money out</option></select>@error('type') <p id="transaction-direction-error" class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror</div>
+                    <div><label for="transaction-direction" class="app-form-label">Direction</label><select id="transaction-direction" wire:model.live="type" x-on:change="shortcuts = []; $nextTick(() => suggest())" @error('type') aria-invalid="true" aria-describedby="transaction-direction-error" @enderror class="app-field mt-1.5 w-full"><option value="{{ \App\Models\Transaction::TYPE_INCOME }}">Money in</option><option value="{{ \App\Models\Transaction::TYPE_EXPENSE }}">Money out</option></select>@error('type') <p id="transaction-direction-error" class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror</div>
                     <div><label for="transaction-date" class="app-form-label">{{ $is_recurring ? 'First scheduled date' : 'Date' }}</label><div class="app-field app-date-field mt-1.5 w-full"><input id="transaction-date" type="date" wire:model.live="date" @error('date') aria-invalid="true" aria-describedby="transaction-date-error" @enderror /></div>@error('date') <p id="transaction-date-error" class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror</div>
-                    <div><label for="transaction-category" class="app-form-label">Category</label><select id="transaction-category" wire:model="category_id" @error('category_id') aria-invalid="true" aria-describedby="transaction-category-error" @enderror class="app-field mt-1.5 w-full"><option value="">Uncategorised</option>@foreach ($formCategories as $parent)@if ($parent->children->isNotEmpty())<optgroup label="{{ $parent->name }}">@foreach ($parent->children as $sub)<option value="{{ $sub->id }}">{{ $sub->name }}</option>@endforeach</optgroup>@else<option value="{{ $parent->id }}">{{ $parent->name }}</option>@endif @endforeach</select>@error('category_id') <p id="transaction-category-error" class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror</div>
+                    <div><label for="transaction-category" class="app-form-label">Category</label><select id="transaction-category" wire:model="category_id" @error('category_id') aria-invalid="true" aria-describedby="transaction-category-error" @enderror class="app-field mt-1.5 w-full"><option value="">Uncategorised</option><x-transaction-category-options :categories="$formCategories" /></select>@error('category_id') <p id="transaction-category-error" class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror</div>
                 </div>
-                <div><label for="transaction-description" class="app-form-label">Description <span class="normal-case font-normal app-muted">(optional)</span></label><textarea id="transaction-description" wire:model="description" rows="2" placeholder="What was this for?" @error('description') aria-invalid="true" aria-describedby="transaction-description-error" @enderror class="app-field mt-1.5 w-full"></textarea>@error('description') <p id="transaction-description-error" class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror</div>
+                <div><label for="transaction-description" class="app-form-label">Description <span class="normal-case font-normal app-muted">(optional)</span></label><textarea id="transaction-description" wire:model="description" x-on:input.debounce.350ms="suggest()" rows="2" placeholder="What was this for?" @error('description') aria-invalid="true" aria-describedby="transaction-description-error" @enderror class="app-field mt-1.5 w-full"></textarea>@error('description') <p id="transaction-description-error" class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror</div>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" x-show="shortcuts.length" x-cloak wire:ignore>
+                    <span class="text-xs app-muted" x-text="shortcuts.some(item => item.suggested) ? 'Suggested' : 'Frequent categories'"></span>
+                    <template x-for="item in shortcuts" :key="item.id">
+                        <button type="button" class="app-link inline-flex min-h-10 max-w-full items-center gap-1"
+                                x-on:click="$wire.category_id = item.id" x-bind:aria-pressed="Number($wire.category_id) === item.id">
+                            <span x-text="item.name" class="truncate"></span>
+                            <flux:icon.check x-show="Number($wire.category_id) === item.id" class="size-4" aria-hidden="true" />
+                        </button>
+                    </template>
+                </div>
                 <div class="rounded-xl border border-app-border bg-zinc-50/50 p-4 dark:bg-zinc-800/40">
                     <label class="flex cursor-pointer items-center gap-2.5"><input type="checkbox" wire:model.live="is_recurring" class="rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500" /><span class="text-sm font-semibold">Repeat this transaction</span></label>
                     <p class="mt-1 pl-7 text-xs app-muted">Use this for regular income or payments. The schedule contributes to projected totals.</p>

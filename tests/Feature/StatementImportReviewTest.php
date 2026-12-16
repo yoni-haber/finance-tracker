@@ -315,7 +315,14 @@ final class StatementImportReviewTest extends TestCase
         $testable = Livewire::actingAs($user)
             ->test(StatementImportReview::class, ['importId' => $import->id]);
 
-        $testable->assertViewHas('transactions', fn ($transactions): bool => $transactions->count() === 3);
+        $testable->assertViewHas('transactions', fn ($transactions): bool => $transactions->count() === 3)
+            ->assertSee('3 transactions · 2 to import · 1 duplicate')
+            ->assertSee('Statement details')
+            ->assertSeeHtml('id="review-filter"')
+            ->assertSee('All transactions (3)')
+            ->assertSee('Needs a category (1)')
+            ->assertSee('Categorised (1)')
+            ->assertSee('Skipped duplicates (1)');
         $testable->set('viewFilter', 'ready');
         $testable->assertViewHas('transactions', fn ($transactions): bool => $transactions->count() === 1 && $transactions->first()->description === 'READY ENTRY');
         $testable->set('viewFilter', 'needs_attention');

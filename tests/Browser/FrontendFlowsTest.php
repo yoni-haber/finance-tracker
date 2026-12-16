@@ -42,7 +42,7 @@ it('reviews statement rows with clear selection and import scope', function (int
 
     $webpage = loginForBrowserTest($user)
         ->navigate('/statements/review/' . $import->id)
-        ->resize($width, 1000)
+        ->resize($width, $width === 390 ? 844 : 1000)
         ->assertSee('Review statement')
         ->assertSee('−£46.80')
         ->assertSee('+£325.00')
@@ -52,13 +52,30 @@ it('reviews statement rows with clear selection and import scope', function (int
     $webpage->script('window.Flux.appearance = "dark"');
     $webpage->screenshot(filename: 'statement-review-' . $width . '-dark');
 
+    if ($width === 390) {
+        $webpage->assertVisible('#review-filter')
+            ->assertSee('5 transactions · 4 to import · 1 duplicate')
+            ->assertSee('£261.20')
+            ->assertScript('document.querySelector("[data-import-row]").getBoundingClientRect().top < 600', true)
+            ->click('Statement details')->assertSee('Net amount excludes skipped duplicates.')
+            ->click('Statement details');
+    } else {
+        $webpage->assertVisible('[data-review-filter="all"]')->assertSee('Total transactions');
+    }
+
     $webpage->click('Select visible')
         ->assertSee('4 selected')
         ->assertDisabled('#bulk-import-category')
         ->click('Deselect visible')
-        ->assertDontSee('4 selected')
-        ->click('[data-review-filter="possible"]')
-        ->assertSee('Showing 2 of 5 transactions')
+        ->assertDontSee('4 selected');
+
+    if ($width === 390) {
+        $webpage->select('#review-filter', 'possible');
+    } else {
+        $webpage->click('[data-review-filter="possible"]');
+    }
+
+    $webpage->assertSee('Showing 2 of 5 transactions')
         ->click('Select visible')
         ->assertSee('2 selected')
         ->select('#bulk-import-category', '')
@@ -70,9 +87,15 @@ it('reviews statement rows with clear selection and import scope', function (int
         ->click('[data-import-trigger]')
         ->assertSee('Import 4 transactions?')
         ->assertSee('2 possible matching entries will be included.')
-        ->click('Back to review')
-        ->click('[data-review-filter="all"]')
-        ->click('[data-import-row="' . $expense->id . '"] button[wire\\:click^="editTransaction"]')
+        ->click('Back to review');
+
+    if ($width === 390) {
+        $webpage->select('#review-filter', 'all');
+    } else {
+        $webpage->click('[data-review-filter="all"]');
+    }
+
+    $webpage->click('[data-import-row="' . $expense->id . '"] button[wire\\:click^="editTransaction"]')
         ->assertSee('Save or cancel your changes before continuing.')
         ->assertDisabled('[data-import-trigger]')
         ->type('#edit-description-' . $expense->id, 'Updated market')
@@ -98,6 +121,46 @@ it('logs in and follows Livewire navigation between the main pages', function ()
         ->assertSee('Cash flow over time')
         ->assertNoJavaScriptErrors();
 });
+
+it('keeps page actions beside the title and the shared snapshot date above the figures', function (int $width): void {
+    $user = User::factory()->withoutTwoFactor()->create();
+    NetWorthEntry::factory()->for($user)->create(['date' => today(), 'assets' => 7000, 'liabilities' => 1234, 'net_worth' => 5766]);
+    Category::factory()->for($user)->expense()->create(['name' => 'Travel']);
+    $page = loginForBrowserTest($user)->resize($width, 900);
+
+    foreach (['transactions', 'budgets', 'categories', 'net-worth'] as $route) {
+        $page->navigate('/' . $route)
+            ->assertVisible('header .app-button-primary')
+            ->assertScript(<<<'JS'
+                (() => {
+                    const title = document.querySelector('[data-flux-main] h1');
+                    const header = title.closest('header');
+                    const action = header.querySelector('.app-button-primary').getBoundingClientRect();
+                    const period = header.querySelector('[aria-label="Month"]')?.getBoundingClientRect();
+                    const heading = title.getBoundingClientRect();
+                    return heading.top < action.bottom && heading.bottom > action.top &&
+                        (!period || (innerWidth < 640 ? period.top >= action.bottom : Math.abs(period.top - action.top) < 2));
+                })()
+                JS, true)
+            ->assertScript('document.documentElement.scrollWidth <= window.innerWidth', true)
+            ->assertNoJavaScriptErrors();
+
+        if ($route !== 'transactions') {
+            $page->screenshot(filename: $route . '-overview-' . $width);
+        }
+    }
+
+    $page->assertSee('Latest snapshot · ' . today()->format('j M Y'))->assertSee('£5,766.00');
+    if ($width === 1440) {
+        $page->assertScript(<<<'JS'
+            (() => {
+                const table = document.querySelector('[data-flux-main] table');
+                return [table.tHead.rows[0], table.tBodies[0].rows[0]].every(row =>
+                    [...row.cells].slice(1, 4).every(cell => getComputedStyle(cell).textAlign === 'right'));
+            })()
+            JS, true);
+    }
+})->with([1440, 390]);
 
 it('saves and clears one dashboard notepad without refreshing charts', function (): void {
     $user = User::factory()->withoutTwoFactor()->create();
@@ -223,6 +286,63 @@ it('shows focused validation and saves a transaction from its modal', function (
     expect(Transaction::query()->where('user_id', $user->id)->where('description', 'Browser test groceries')->where('amount', 42.50)->exists())->toBeTrue();
 });
 
+it('opens a new transaction from the dashboard shortcut', function (): void {
+    $user = User::factory()->withoutTwoFactor()->create();
+    loginForBrowserTest($user)->keys('[data-new-transaction]', 'n')
+        ->assertPathIs('/transactions')->assertVisible('#transaction-amount')
+        ->assertScript('document.activeElement.id', 'transaction-amount')
+        ->assertNoJavaScriptErrors();
+});
+
+it('opens quick entry from the keyboard and offers categories without overriding a choice', function (): void {
+    $user = User::factory()->withoutTwoFactor()->create();
+    $food = Category::factory()->for($user)->expense()->create(['name' => 'Groceries']);
+    $travel = Category::factory()->for($user)->expense()->create(['name' => 'Travel']);
+    Transaction::factory()->for($user)->for($food)->create(['type' => 'expense', 'description' => 'Corner shop', 'date' => today()]);
+    $page = loginForBrowserTest($user)->click('Transactions')
+        ->select('select[aria-label="Category filter"]', (string) $travel->id)
+        ->assertSee('No transactions found for this period with the active filters.')
+        ->keys('[data-new-transaction]', 'n')->assertVisible('#transaction-amount')
+        ->assertScript('document.activeElement.id', 'transaction-amount')
+        ->assertSelected('#transaction-category', (string) $travel->id)
+        ->type('#transaction-amount', '7.50')
+        ->type('#transaction-description', 'Corner shop')
+        ->assertSee('Suggested')
+        ->assertSelected('#transaction-category', (string) $travel->id)
+        ->screenshot(filename: 'transaction-suggestion')
+        ->click('dialog[open] button:has-text("Groceries")')
+        ->assertSelected('#transaction-category', (string) $food->id);
+
+    $page->click('dialog[open] button[type="submit"]')
+        ->assertSee('Transaction saved successfully.')->assertMissing('dialog[open]')
+        ->type('#transaction-search', 'n')->assertMissing('dialog[open]')->assertNoJavaScriptErrors();
+
+    expect($user->transactions()->where('amount', '7.50')->sole()->category_id)->toBe($food->id);
+});
+
+it('keeps amounts and row actions visible when searching the selected month', function (int $width): void {
+    $user = User::factory()->withoutTwoFactor()->create();
+    $travel = Category::factory()->for($user)->expense()->create(['name' => 'Rail']);
+    $user->transactions()->create([
+        'date' => today(), 'type' => 'expense', 'amount' => 12, 'description' => 'Station shop', 'category_id' => $travel->id,
+    ]);
+    $user->transactions()->create(['date' => today(), 'type' => 'income', 'amount' => 30, 'description' => 'Station refund']);
+
+    $page = loginForBrowserTest($user)->click('Transactions')->resize($width, 900)
+        ->assertSee('Station shop')->assertSee('£12.00')->assertSee('£30.00')
+        ->assertSee('Edit')->assertSee('Delete')->assertDontSee('Duplicate')
+        ->assertScript(<<<'JS'
+            ['£12.00', '£30.00'].every(amount => [...document.querySelectorAll('tbody td.tabular-nums, article .tabular-nums')]
+                .some(cell => cell.textContent.includes(amount) && cell.checkVisibility() && cell.getBoundingClientRect().right <= innerWidth))
+            JS, true)
+        ->assertScript('document.documentElement.scrollWidth <= window.innerWidth', true)
+        ->screenshot(filename: 'transaction-ledger-' . $width);
+
+    $page->select('#transaction-search-scope', 'month')->type('#transaction-search', 'Station')
+        ->assertSee('2 results')->assertSee('including scheduled entries')
+        ->assertSee('£12.00')->assertSee('£30.00')->assertNoJavaScriptErrors();
+})->with([390, 1440]);
+
 it('searches historical occurrences and applies the type filter', function (int $width): void {
     $user = User::factory()->withoutTwoFactor()->create();
     Transaction::factory()->for($user)->create(['description' => 'Browser test salary', 'type' => Transaction::TYPE_INCOME, 'date' => now()]);
@@ -245,6 +365,11 @@ it('searches historical occurrences and applies the type filter', function (int 
         ->assertSee('1 result')
         ->assertSee('Browser test salary')
         ->assertDontSee('Browser test rent')
+        ->select('#transaction-search-scope', 'month')
+        ->assertSee('including scheduled entries')
+        ->assertValue('#transaction-search', 'Browser test')
+        ->assertSelected('select[aria-label="Transaction type filter"]', Transaction::TYPE_INCOME)
+        ->assertSee('Browser test salary')
         ->assertNoJavaScriptErrors();
 })->with([390, 1440]);
 

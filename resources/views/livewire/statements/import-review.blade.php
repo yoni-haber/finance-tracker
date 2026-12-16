@@ -6,6 +6,17 @@
     $visibleSelectableIds = $transactions->where('is_duplicate', false)->pluck('id')->all();
     $allVisibleSelected = $visibleSelectableIds !== [] && array_diff($visibleSelectableIds, $selectedTransactionIds) === [];
     $isEditing = $editingTransactionId !== null;
+    $statementType = $import->statement_type === 'credit_card' ? 'Credit card statement' : 'Bank statement';
+    $statementDetails = $import->bankProfile ? $import->bankProfile->name . ' · ' . $statementType : $statementType;
+    $netLabel = $summary['total_amount'] >= 0 ? 'Net money in' : 'Net money out';
+    $netAmount = Money::format(abs($summary['total_amount']));
+    $reviewFilters = [
+        'all' => ['All', $summary['total']],
+        'needs_attention' => ['Needs a category', $summary['needs_attention']],
+        'ready' => ['Categorised', $summary['new_transactions'] - $summary['needs_attention']],
+        'possible' => ['Possible matches', $summary['possible_duplicates']],
+        'duplicates' => ['Skipped duplicates', $summary['duplicates']],
+    ];
 @endphp
 <div class="space-y-5">
     <x-page-header title="Review statement" description="Check the transactions below before adding them to your account." />
@@ -14,17 +25,16 @@
         <p class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-800 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-200" role="status" data-action-feedback>{{ session('status') }}</p>
     @endif
 
-    <section class="app-card p-4 sm:p-6" aria-label="Statement summary">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="min-w-0 flex-1">
-                <h2 class="break-words text-base font-semibold">{{ $import->original_filename }}</h2>
-                <p class="mt-1 text-sm app-muted">
-                    @if ($import->bankProfile){{ $import->bankProfile->name }} · @endif
-                    {{ $import->statement_type === 'credit_card' ? 'Credit card statement' : 'Bank statement' }}
-                </p>
-            </div>
+    <section class="app-card px-4 pt-4 pb-1 sm:p-6" aria-label="Statement summary">
+        <h2 class="break-words text-base font-semibold">{{ $import->original_filename }}</h2>
+        <p class="mt-1 hidden text-sm app-muted sm:block">{{ $statementDetails }}</p>
+        <div class="sm:hidden">
+            <p class="mt-1 text-sm tabular-nums app-muted">{{ $summary['total'] }} {{ Str::plural('transaction', $summary['total']) }} · {{ $summary['new_transactions'] }} to import · {{ $summary['duplicates'] }} {{ Str::plural('duplicate', $summary['duplicates']) }}</p>
+            <p class="mt-3 flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+                {{ $netLabel }} <span class="text-lg font-semibold tabular-nums">{{ $netAmount }}</span>
+            </p>
         </div>
-        <dl class="mt-5 grid grid-cols-2 gap-x-5 gap-y-4 border-t border-app-border pt-4 sm:grid-cols-4">
+        <dl class="mt-5 hidden gap-x-5 gap-y-4 border-t border-app-border pt-4 sm:grid sm:grid-cols-4">
             @foreach (['Total transactions' => $summary['total'], 'To import' => $summary['new_transactions'], 'Skipped duplicates' => $summary['duplicates']] as $label => $count)
                 <div>
                     <dt class="text-sm app-muted">{{ $label }}</dt>
@@ -32,12 +42,20 @@
                 </div>
             @endforeach
             <div>
-                <dt class="text-sm app-muted">{{ $summary['total_amount'] >= 0 ? 'Net money in' : 'Net money out' }}</dt>
-                <dd class="mt-1 text-xl font-semibold tabular-nums">{{ Money::format(abs($summary['total_amount'])) }}</dd>
+                <dt class="text-sm app-muted">{{ $netLabel }}</dt>
+                <dd class="mt-1 text-xl font-semibold tabular-nums">{{ $netAmount }}</dd>
             </div>
         </dl>
-        <div class="mt-3 flex flex-wrap items-center justify-between gap-x-4">
-            <p class="text-xs app-muted">Net amount excludes skipped duplicates.</p>
+        <div class="mt-1 flex flex-wrap items-start justify-between gap-x-3 sm:mt-3 sm:items-center sm:gap-x-4">
+            <details class="group min-w-0 flex-1 text-sm sm:hidden">
+                <summary class="app-link inline-flex min-h-11 cursor-pointer list-none items-center gap-1">
+                    Statement details
+                    <flux:icon.chevron-down class="size-4 group-open:rotate-180" aria-hidden="true" />
+                </summary>
+                <p class="break-words app-muted">{{ $statementDetails }}</p>
+                <p class="mt-1 text-xs app-muted">Net amount excludes skipped duplicates.</p>
+            </details>
+            <p class="hidden text-xs app-muted sm:block">Net amount excludes skipped duplicates.</p>
             <button type="button" wire:click="backToImport" @disabled($isEditing) class="app-link inline-flex min-h-11 items-center text-sm">Back to imports</button>
         </div>
     </section>
@@ -71,30 +89,36 @@
 
     <section class="app-card overflow-hidden" aria-labelledby="review-transactions-heading">
         <div class="px-4 pt-5 sm:px-6">
-            <h2 id="review-transactions-heading" class="text-base font-semibold">Review transactions</h2>
-            <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filter imported transactions">
-                @foreach (['all' => 'All', 'needs_attention' => 'Needs a category', 'ready' => 'Categorised', 'possible' => 'Possible matches', 'duplicates' => 'Skipped duplicates'] as $filterValue => $filterLabel)
-                    <button type="button" wire:click="$set('viewFilter', '{{ $filterValue }}')" @disabled($isEditing) data-review-filter="{{ $filterValue }}" aria-pressed="{{ $viewFilter === $filterValue ? 'true' : 'false' }}" class="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-50 {{ $viewFilter === $filterValue ? 'bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-700 dark:hover:bg-emerald-600' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700' }}">
-                        {{ $filterLabel }} <span class="tabular-nums">{{ match ($filterValue) { 'all' => $summary['total'], 'needs_attention' => $summary['needs_attention'], 'ready' => $summary['new_transactions'] - $summary['needs_attention'], 'possible' => $summary['possible_duplicates'], default => $summary['duplicates'] } }}</span>
-                    </button>
-                @endforeach
-            </div>
-            <p class="mt-3 text-sm app-muted">
-                {{ match ($viewFilter) {
-                    'needs_attention' => 'Categories are optional. You can assign them now or after importing.',
-                    'ready' => 'These transactions have categories. Check any possible matches before importing.',
-                    'possible' => 'These entries share a date, description and amount. They may be genuine. All remain included unless you remove any extra entries.',
-                    'duplicates' => 'These entries match a transaction already recorded or uploaded. They will be skipped automatically.',
-                    default => 'Skipped duplicates are excluded automatically. Possible matches stay included until you remove them.',
-                } }}
-            </p>
-            <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-b border-app-border pb-3">
-                <div class="text-xs app-muted">
+            <div class="flex flex-wrap items-center justify-between gap-x-2 border-b border-app-border pb-3">
+                <h2 id="review-transactions-heading" class="sr-only text-base font-semibold sm:not-sr-only sm:w-full">Review transactions</h2>
+                <select id="review-filter" wire:model.live="viewFilter" @disabled($isEditing)
+                        aria-label="Filter imported transactions" class="app-field app-filter-select min-w-0 flex-1 basis-48 !pr-8 sm:hidden">
+                    @foreach ($reviewFilters as $filterValue => [$filterLabel, $filterCount])
+                        <option value="{{ $filterValue }}">{{ $filterValue === 'all' ? 'All transactions' : $filterLabel }} ({{ $filterCount }})</option>
+                    @endforeach
+                </select>
+                <div class="mt-4 hidden w-full flex-wrap gap-2 sm:flex" role="group" aria-label="Filter imported transactions">
+                    @foreach ($reviewFilters as $filterValue => [$filterLabel, $filterCount])
+                        <button type="button" wire:click="$set('viewFilter', '{{ $filterValue }}')" @disabled($isEditing) data-review-filter="{{ $filterValue }}" aria-pressed="{{ $viewFilter === $filterValue ? 'true' : 'false' }}" class="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-50 {{ $viewFilter === $filterValue ? 'bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-700 dark:hover:bg-emerald-600' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700' }}">
+                            {{ $filterLabel }} <span class="tabular-nums">{{ $filterCount }}</span>
+                        </button>
+                    @endforeach
+                </div>
+                <p class="order-1 mt-2 w-full text-xs app-muted sm:order-none sm:mt-3 sm:text-sm">
+                    {{ match ($viewFilter) {
+                        'needs_attention' => 'Categories are optional. You can assign them now or after importing.',
+                        'ready' => 'These transactions have categories. Check any possible matches before importing.',
+                        'possible' => 'These entries share a date, description and amount. They may be genuine. All remain included unless you remove any extra entries.',
+                        'duplicates' => 'These entries match a transaction already recorded or uploaded. They will be skipped automatically.',
+                        default => 'Skipped duplicates are excluded automatically. Possible matches stay included until you remove them.',
+                    } }}
+                </p>
+                <div class="order-2 mt-2 text-xs app-muted sm:order-none sm:mt-3">
                     <p>Showing {{ $transactions->count() }} of {{ $summary['total'] }} transactions</p>
                     <p class="mt-1">Checkboxes are for bulk actions only.</p>
                 </div>
                 @if ($visibleSelectableIds !== [])
-                    <button type="button" wire:click="toggleVisibleSelection({{ json_encode($visibleSelectableIds) }})" @disabled($isEditing) class="app-link inline-flex min-h-11 items-center text-sm">{{ $allVisibleSelected ? 'Deselect visible' : 'Select visible' }}</button>
+                    <button type="button" wire:click="toggleVisibleSelection({{ json_encode($visibleSelectableIds) }})" @disabled($isEditing) class="app-link ml-auto inline-flex min-h-11 items-center text-sm sm:mt-3">{{ $allVisibleSelected ? 'Deselect visible' : 'Select visible' }}</button>
                 @endif
             </div>
             @error('categoryId')<p class="my-3 text-sm text-rose-700 dark:text-rose-400" data-action-error role="alert">{{ $message }}</p>@enderror

@@ -4,7 +4,7 @@ A personal budgeting and finance dashboard. Record transactions, organise them i
 
 ## Features
 
-- **Transactions:** Log income and expenses with categories, dates, and descriptions; support for recurring transactions (weekly, monthly, quarterly, yearly) with per-occurrence exceptions. Search across history, including recurring occurrences through today
+- **Transactions:** Press **N** on the dashboard or transactions page to start an entry. New entries use compatible filters as defaults and offer frequent categories and suggestions from past descriptions. Search the selected month including scheduled entries, or all history through today. Weekly, monthly, quarterly and yearly schedules support per-occurrence exceptions.
 - **Categories:** Organise transactions with a two-level hierarchy (parent → subcategory), split by income and expense types
 - **Budgets:** Compare spending and investments to date with month-end projections. The dashboard flags spending limits that scheduled transactions will exceed
 - **Net worth tracking:** Record periodic net worth snapshots with itemised assets and liabilities

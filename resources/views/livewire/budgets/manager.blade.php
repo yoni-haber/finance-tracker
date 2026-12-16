@@ -1,22 +1,14 @@
 <div class="space-y-5">
-    <header class="mb-6 space-y-4">
-        <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div class="min-w-0">
-                <h1 class="app-page-title">Budgets</h1>
-                <p class="mt-2 text-sm app-muted">Keep an eye on spending limits and investment goals for {{ $periodLabel }}.</p>
-            </div>
+    <x-page-header title="Budgets">
+        <x-slot:period class="@min-[49rem]:order-none @min-[49rem]:w-auto">
             <livewire:period-selector :key="'budgets-period-selector'" />
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="ml-auto flex flex-wrap justify-end gap-2" data-header-actions="right">
-                <button type="button" wire:click="copyFromPreviousMonth" wire:loading.attr="disabled" wire:target="copyFromPreviousMonth" class="app-button-secondary" title="Copy budgets from {{ $previousPeriodLabel }} into {{ $periodLabel }}">
-                    <span wire:loading.remove wire:target="copyFromPreviousMonth">Copy previous month</span>
-                    <span wire:loading wire:target="copyFromPreviousMonth">Copying…</span>
-                </button>
-                <button type="button" wire:click="openModal" class="app-button-primary">+ New budget</button>
-            </div>
-        </div>
-    </header>
+            <button type="button" wire:click="copyFromPreviousMonth" wire:loading.attr="disabled" wire:target="copyFromPreviousMonth" class="app-button-secondary" title="Copy budgets from {{ $previousPeriodLabel }} into {{ $periodLabel }}">
+                <span wire:loading.remove wire:target="copyFromPreviousMonth">Copy previous month</span>
+                <span wire:loading wire:target="copyFromPreviousMonth">Copying…</span>
+            </button>
+        </x-slot:period>
+        <button type="button" wire:click="openModal" class="app-button-primary max-sm:px-3 max-[22rem]:text-xs">+ New budget</button>
+    </x-page-header>
     <div class="grid gap-3 lg:grid-cols-2">
         @foreach ([
             ['Budgeted spending', $budgetTotals['planned'], $budgetTotals['spent'], $budgetTotals['projected'], false],

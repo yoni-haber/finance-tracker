@@ -1,12 +1,15 @@
 <div class="space-y-5">
-    <x-page-header title="Net worth" description="Record a snapshot to see how your assets and liabilities change over time.">
-        <button type="button" wire:click="openModal" class="app-button-primary">+ New snapshot</button>
+    <x-page-header title="Net worth">
+        <button type="button" wire:click="openModal" class="app-button-primary max-sm:px-3 max-[22rem]:text-xs">+ New snapshot</button>
     </x-page-header>
-    <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <div class="app-card col-span-2 min-w-0 p-4 sm:col-span-1"><p class="app-eyebrow">Latest net worth</p><p class="mt-2 break-words text-2xl font-semibold tabular-nums {{ $latestEntry && \App\Support\Money::normalize($latestEntry->net_worth) < 0 ? 'text-finance-negative' : ($latestEntry ? 'text-finance-positive' : 'app-muted') }}">{{ $latestEntry ? \App\Support\Money::format($latestEntry->net_worth) : '—' }}</p><p class="mt-1 text-xs app-muted">{{ $latestEntry ? 'As of ' . $latestEntry->date->format('j M Y') : 'No snapshot through today' }}</p></div>
-        <div class="app-card min-w-0 p-4"><p class="app-eyebrow">Assets</p><p class="mt-2 break-words text-xl font-semibold tabular-nums {{ $latestEntry ? 'text-finance-positive' : 'app-muted' }} sm:text-2xl">{{ $latestEntry ? \App\Support\Money::format($latestEntry->assets) : '—' }}</p><p class="mt-1 text-xs app-muted">{{ $latestEntry ? 'As of ' . $latestEntry->date->format('j M Y') : 'No snapshot through today' }}</p></div>
-        <div class="app-card min-w-0 p-4"><p class="app-eyebrow">Liabilities</p><p class="mt-2 break-words text-xl font-semibold tabular-nums {{ $latestEntry ? 'text-finance-negative' : 'app-muted' }} sm:text-2xl">{{ $latestEntry ? \App\Support\Money::format($latestEntry->liabilities) : '—' }}</p><p class="mt-1 text-xs app-muted">{{ $latestEntry ? 'As of ' . $latestEntry->date->format('j M Y') : 'No snapshot through today' }}</p></div>
-    </div>
+    <section aria-labelledby="latest-snapshot-heading" class="space-y-2">
+        <h2 id="latest-snapshot-heading" class="text-sm font-medium app-muted">{{ $latestEntry ? 'Latest snapshot · ' . $latestEntry->date->format('j M Y') : 'No snapshot through today' }}</h2>
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div class="app-card col-span-2 min-w-0 p-4 sm:col-span-1"><p class="app-eyebrow">Latest net worth</p><p class="mt-2 break-words text-2xl font-semibold tabular-nums {{ $latestEntry && \App\Support\Money::normalize($latestEntry->net_worth) < 0 ? 'text-finance-negative' : ($latestEntry ? 'text-finance-positive' : 'app-muted') }}">{{ $latestEntry ? \App\Support\Money::format($latestEntry->net_worth) : '—' }}</p></div>
+            <div class="app-card min-w-0 p-4"><p class="app-eyebrow">Assets</p><p class="mt-2 break-words text-xl font-semibold tabular-nums {{ $latestEntry ? 'text-finance-positive' : 'app-muted' }} sm:text-2xl">{{ $latestEntry ? \App\Support\Money::format($latestEntry->assets) : '—' }}</p></div>
+            <div class="app-card min-w-0 p-4"><p class="app-eyebrow">Liabilities</p><p class="mt-2 break-words text-xl font-semibold tabular-nums {{ $latestEntry ? 'text-finance-negative' : 'app-muted' }} sm:text-2xl">{{ $latestEntry ? \App\Support\Money::format($latestEntry->liabilities) : '—' }}</p></div>
+        </div>
+    </section>
     {{-- Status message --}}
     @if (session()->has('status'))
         <div class="rounded-md bg-emerald-50 border border-emerald-200 px-4 py-3 dark:bg-emerald-900/20 dark:border-emerald-800" data-action-feedback role="status">
@@ -17,7 +20,7 @@
     {{-- History card --}}
     <div class="app-card overflow-hidden">
 
-        <div class="border-b border-app-border px-4 py-4 sm:px-5"><h2 class="font-semibold">Snapshot history</h2><p class="mt-1 text-sm app-muted">{{ $latestEntry ? 'Latest snapshot: ' . $latestEntry->date->format('j M Y') : 'Your first snapshot will appear here.' }}</p></div>
+        <div class="border-b border-app-border px-4 py-4 sm:px-5"><h2 class="font-semibold">Snapshot history</h2></div>
 
         {{-- History table --}}
         <div class="hidden overflow-x-auto md:block">
@@ -25,9 +28,9 @@
                 <thead class="bg-zinc-50 dark:bg-zinc-800">
                     <tr>
                         <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Date</th>
-                        <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Assets</th>
-                        <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Liabilities</th>
-                        <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Net Worth</th>
+                        <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Assets</th>
+                        <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Liabilities</th>
+                        <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Net Worth</th>
                         <th class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Actions</th>
                     </tr>
                 </thead>
@@ -35,11 +38,11 @@
                     @forelse ($entries as $entry)
                         <tr class="hover:bg-zinc-50 dark:hover:bg-zinc-800/50" x-data="{ expanded: false }">
                             <td class="px-3 py-2 whitespace-nowrap text-zinc-700 dark:text-zinc-300">{{ $entry->date->format('M d, Y') }}</td>
-                            <td class="px-3 py-2">
+                            <td class="px-3 py-2 text-right">
                                 <div x-show="!expanded" class="font-medium tabular-nums text-emerald-700 dark:text-emerald-400">{{ \App\Support\Money::format($entry->assets) }}</div>
                                 <div x-show="expanded" class="space-y-0.5">
                                     @foreach ($entry->lineItems->where('type', 'asset') as $item)
-                                        <div class="flex items-center justify-between gap-3 text-xs">
+                                        <div class="flex items-center justify-between gap-3 text-left text-xs">
                                             <span class="text-zinc-600 dark:text-zinc-400">{{ $item->category }}</span>
                                             <span class="tabular-nums font-medium text-zinc-800 dark:text-zinc-200">{{ \App\Support\Money::format($item->amount) }}</span>
                                         </div>
@@ -47,11 +50,11 @@
                                     <div class="border-t border-zinc-200 pt-0.5 text-xs font-semibold tabular-nums text-emerald-700 dark:text-zinc-400 dark:border-zinc-700">{{ \App\Support\Money::format($entry->assets) }}</div>
                                 </div>
                             </td>
-                            <td class="px-3 py-2">
+                            <td class="px-3 py-2 text-right">
                                 <div x-show="!expanded" class="font-medium tabular-nums text-rose-700 dark:text-rose-400">{{ \App\Support\Money::format($entry->liabilities) }}</div>
                                 <div x-show="expanded" class="space-y-0.5">
                                     @foreach ($entry->lineItems->where('type', 'liability') as $item)
-                                        <div class="flex items-center justify-between gap-3 text-xs">
+                                        <div class="flex items-center justify-between gap-3 text-left text-xs">
                                             <span class="text-zinc-600 dark:text-zinc-400">{{ $item->category }}</span>
                                             <span class="tabular-nums font-medium text-zinc-800 dark:text-zinc-200">{{ \App\Support\Money::format($item->amount) }}</span>
                                         </div>
@@ -59,7 +62,7 @@
                                     <div class="border-t border-zinc-200 pt-0.5 text-xs font-semibold tabular-nums text-rose-700 dark:text-zinc-400 dark:border-zinc-700">{{ \App\Support\Money::format($entry->liabilities) }}</div>
                                 </div>
                             </td>
-                            <td class="px-3 py-2 font-semibold tabular-nums {{ $entry->net_worth >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400' }}">{{ \App\Support\Money::format($entry->net_worth) }}</td>
+                            <td class="px-3 py-2 text-right font-semibold tabular-nums {{ $entry->net_worth >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400' }}">{{ \App\Support\Money::format($entry->net_worth) }}</td>
                             <td class="px-3 py-2 text-right whitespace-nowrap space-x-3">
                                 <button type="button" x-on:click="expanded = !expanded" x-bind:aria-expanded="expanded.toString()" class="text-xs font-medium text-zinc-600 hover:text-zinc-800 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:text-zinc-300 dark:hover:text-zinc-100" x-text="expanded ? 'Collapse' : 'Expand'"></button>
                                 <button type="button" wire:click="edit({{ $entry->id }})" class="app-row-action">Edit</button>

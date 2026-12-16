@@ -1,6 +1,6 @@
 <div class="space-y-5">
-    <x-page-header title="Categories" description="Give every transaction a useful place, and decide how expenses appear in your reports.">
-        <button type="button" wire:click="openModal" class="app-button-primary">+ New category</button>
+    <x-page-header title="Categories">
+        <button type="button" wire:click="openModal" class="app-button-primary max-sm:px-3 max-[22rem]:text-xs">+ New category</button>
     </x-page-header>
     {{-- Status message --}}
     @if (session()->has('status'))
@@ -17,14 +17,11 @@
 
     {{-- Categories card --}}
     <div class="app-card overflow-hidden">
-
-        <div class="border-b border-app-border px-4 py-4 sm:px-5"><h2 class="font-semibold">Your category structure</h2><p class="mt-1 text-sm app-muted">Subcategories sit under their parent. Select a count to view recorded transactions across all dates.</p></div>
-
         <div class="divide-y divide-app-border">
             @foreach ([['label' => 'Income', 'parents' => $incomeParents, 'expense' => false], ['label' => 'Expenses', 'parents' => $expenseParents, 'expense' => true]] as $section)
                 <section class="p-4 sm:p-5" aria-labelledby="category-{{ $section['expense'] ? 'expenses' : 'income' }}-heading">
                     <div class="mb-3 flex items-center justify-between gap-3">
-                        <h3 id="category-{{ $section['expense'] ? 'expenses' : 'income' }}-heading" class="text-xs font-semibold uppercase tracking-wider {{ $section['expense'] ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400' }}">{{ $section['label'] }}</h3>
+                        <h2 id="category-{{ $section['expense'] ? 'expenses' : 'income' }}-heading" class="text-xs font-semibold uppercase tracking-wider {{ $section['expense'] ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400' }}">{{ $section['label'] }}</h2>
                         <span class="text-xs app-muted">{{ $section['parents']->count() }} {{ \Illuminate\Support\Str::plural('group', $section['parents']->count()) }}</span>
                     </div>
 
