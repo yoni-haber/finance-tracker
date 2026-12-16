@@ -260,7 +260,34 @@ rewrite existing records; incompatible data must be corrected before migration.
 
 `Dashboard::categoryTotals()` maps every transaction to its parent category before grouping, so subcategory totals appear under their parent in charts and budget comparisons.
 
-`MonthlyFlow::totals()` calculates savings as income minus spending and investing. Saving-category transactions remain in activity history and do not reduce that remainder. Dashboard and cash flow reports share this calculation; current-month dashboard savings includes projected recurring occurrences. Budget progress counts transactions through today, treats Spending budgets as limits and Investment budgets as goals, and keeps the Reports budget chart limited to spending budgets.
+`MonthlyFlow::totals()` calculates savings as income minus spending and investing.
+Saving-category transfers remain in activity history without reducing the remainder.
+
+The dashboard and budgets compare two cutoffs for the current month. **Actual to
+date** counts one-off transactions and recurring occurrences dated through today.
+**Projected month-end** adds the remaining scheduled occurrences and future-dated
+one-offs in the month. Both respect skipped dates and recurrence end dates. Past
+months show final totals, and future months show projections and scheduled activity.
+Independent payment plans are excluded from both calculations.
+
+The dashboard leads with savings or a shortfall for the selected month.
+**New transaction** opens the existing transaction form with its usual date
+default. **Needs attention** counts uncategorised transactions from the same
+monthly list as the ledger, including scheduled occurrences. The category filter
+uses `Transaction::FILTER_UNCATEGORISED` for entries with a null category.
+Pending statement imports are independent of the month. Parsed statements
+link directly to review. Processing links select the user's pending import,
+falling back to their latest pending upload if the requested file is unavailable.
+
+`BudgetProgress::forPeriod()` keeps progress bars and actual status tied to the
+first cutoff. The dashboard ranks spending overruns ahead of projected overruns,
+then limits at or above 80% usage. Missed investment goals appear only after
+month-end. Budget totals cover budgeted categories only.
+
+Reports default to the month-end projection. Switching to actuals applies the
+through-today cutoff to cash flow, category comparisons and budget performance.
+The separate recorded-only option uses saved entries without expanding recurrence
+rules. Net worth always uses snapshots through today.
 
 ## Upcoming Payments
 
@@ -279,7 +306,7 @@ can undo its last completion from that banner. Deletion requires confirmation.
 overdue plans. Upcoming Payments has a compact desktop table, mobile list and an add/edit modal on the
 same page. Editing a name, note or amount preserves the schedule; changing the next
 due date or repeat choice starts a new schedule. The dashboard shows the next
-three occurrences at the bottom of the page, regardless of the selected
+three occurrences just below the monthly summary, regardless of the selected
 reporting period. Plans never create transactions or contribute to transaction,
 report or budget actuals. Users record actual payments separately in Transactions.
 

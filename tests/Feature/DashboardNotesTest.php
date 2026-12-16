@@ -17,14 +17,14 @@ final class DashboardNotesTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_note_is_on_the_dashboard_before_payments_and_ignores_selected_period(): void
+    public function test_note_follows_payments_on_the_dashboard_and_ignores_selected_period(): void
     {
         $user = User::factory()->create();
         $user->note()->create(['body' => 'Remember to compare renewal quotes']);
 
         $this->actingAs($user)->get(route('dashboard'))
             ->assertSeeHtml('wire:name="dashboard-notes"')
-            ->assertSeeTextInOrder(['Notes', 'Remember to compare renewal quotes', 'Next payments from today']);
+            ->assertSeeTextInOrder(['Needs attention', 'Upcoming payments', 'Notes', 'Remember to compare renewal quotes']);
         $testable = Livewire::actingAs($user)->test(Dashboard::class);
         $testable->dispatch('period-changed', month: 1, year: 2024)
             ->assertSee('January 2024 overview');

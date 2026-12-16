@@ -117,6 +117,26 @@ html {
         @apply rounded-2xl border border-app-border bg-app-surface;
     }
 
+    .monthly-summary {
+        @apply grid min-w-0 gap-4 p-4 sm:gap-6 sm:p-6;
+        overflow-wrap: anywhere;
+    }
+
+    .monthly-remainder {
+        @apply mt-1 font-semibold leading-tight tracking-tight;
+        font-size: clamp(1.875rem, 15cqi, 3rem);
+    }
+
+    @media (width >= 48rem) {
+        .monthly-summary {
+            grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+        }
+
+        .monthly-summary > :last-child {
+            @apply border-l border-app-border pl-6;
+        }
+    }
+
     .app-muted {
         @apply text-app-muted;
     }
@@ -264,6 +284,16 @@ html {
     ::backdrop,
     ::file-selector-button {
         border-color: var(--color-gray-200, currentColor);
+    }
+}
+
+/* Keep editable text large enough to prevent Safari's focus zoom, including in landscape.
+   Outside the Tailwind layers so local text-sm utilities can't lower the font size. */
+@media (width < 64rem), (pointer: coarse) {
+    input:not([type='checkbox'], [type='radio'], [type='file'], [type='hidden']),
+    select,
+    textarea {
+        font-size: max(16px, 1rem);
     }
 }
 

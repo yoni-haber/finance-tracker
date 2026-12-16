@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Livewire\Budgets\BudgetManager;
 use App\Livewire\Dashboard;
+use App\Models\BankStatementImport;
 use App\Models\Budget;
 use App\Models\Category;
 use App\Models\PlannedPayment;
@@ -149,9 +150,13 @@ final class DashboardTest extends TestCase
             ->assertViewHas('invested', '0.00')
             ->assertViewHas('savings', '2250.00')
             ->assertViewHas('periodLabel', 'May 2024')
-            ->assertSee('Expected remainder')
+            ->assertSee('Actual to date')
+            ->assertSee('Projected month-end')
+            ->assertSee('Savings')
             ->assertDontSee('Estimated month-end remainder')
-            ->assertSee('Investment goals appear here after month-end.')
+            ->assertSee('2 uncategorised transactions')
+            ->assertSee('No budgets need attention for May 2024.')
+            ->assertDontSee('View all budgets')
             ->assertDontSee('past investment goals missed');
 
         $testable->assertDispatched('dashboard-trend-updated');
@@ -179,6 +184,125 @@ final class DashboardTest extends TestCase
             && $trend['spending'][5] === 250.0
             && $trend['invested'][5] === 0.0
             && $trend['savings'][5] === 2250.0);
+    }
+
+    public function test_dashboard_actions_follow_the_selected_month_but_include_pending_imports_from_any_date(): void
+    {
+        Carbon::setTestNow('2026-12-16');
+        $user = User::factory()->create();
+        $other = User::factory()->create();
+        $import = BankStatementImport::factory()->for($user)->parsed()->create([
+            'original_filename' => 'review.csv', 'created_at' => '2026-10-10',
+        ]);
+        $processing = BankStatementImport::factory()->for($user)->parsing()->create(['original_filename' => 'processing.csv']);
+        BankStatementImport::factory()->for($user)->committed()->create(['original_filename' => 'finished.csv']);
+        BankStatementImport::factory()->for($user)->failed()->create(['original_filename' => 'failed.csv']);
+        BankStatementImport::factory()->for($other)->parsed()->create(['original_filename' => 'private.csv']);
+        $other->transactions()->create(['date' => today(), 'type' => 'expense', 'amount' => 100]);
+        $user->transactions()->createMany([
+            ['date' => '2026-12-20', 'type' => 'expense', 'amount' => 25],
+            ['date' => '2026-11-01', 'type' => 'income', 'amount' => 10, 'is_recurring' => true, 'frequency' => 'monthly'],
+        ]);
+
+        Livewire::actingAs($user)->test(Dashboard::class)
+            ->assertSeeHtmlInOrder([
+                route('transactions', ['new' => 1]),
+                'Projected month-end shortfall', '−£15.00', 'Needs attention',
+                route('transactions', ['category' => Transaction::FILTER_UNCATEGORISED]),
+                '2 uncategorised transactions', 'processing.csv', 'review.csv', 'dashboard-upcoming-heading',
+                'Recent activity', 'Cash flow trend',
+            ])
+            ->assertSeeHtml(route('statements.review', $import->id))
+            ->assertSeeHtml(route('statements.import', ['import' => $processing->id]))
+            ->assertSeeHtml(e(route('transactions', ['type' => 'expense', 'category' => Transaction::FILTER_UNCATEGORISED])))
+            ->assertDontSee('finished.csv')->assertDontSee('failed.csv')->assertDontSee('private.csv')
+            ->dispatch('period-changed', month: 11, year: 2026)
+            ->assertSee('1 uncategorised transaction')
+            ->assertSee('Month-end savings')
+            ->assertSee('review.csv')
+            ->dispatch('period-changed', month: 10, year: 2026)
+            ->assertDontSee('Categorise')
+            ->assertSee('review.csv');
+    }
+
+    public function test_monthly_comparison_includes_today_and_separates_scheduled_entries_from_actuals(): void
+    {
+        Carbon::setTestNow('2026-12-15 09:00:00');
+        $user = User::factory()->create();
+        $food = Category::factory()->for($user)->expense()->create(['name' => 'Food']);
+        $groceries = Category::factory()->subcategoryOf($food)->create();
+        $investment = Category::factory()->for($user)->expense()->create(['expense_treatment' => Category::TREATMENT_INVESTMENT]);
+        Budget::factory()->for($user)->for($food)->create(['month' => 12, 'year' => 2026, 'amount' => 550]);
+        $user->transactions()->createMany([
+            ['type' => 'income', 'amount' => 400, 'date' => '2026-12-01'],
+            ['type' => 'income', 'amount' => 500, 'date' => '2026-12-31'],
+            ['type' => 'expense', 'category_id' => $groceries->id, 'amount' => '112.50', 'date' => '2026-12-01', 'is_recurring' => true, 'frequency' => 'weekly'],
+            ['type' => 'expense', 'category_id' => $food->id, 'amount' => 76, 'date' => '2026-12-14'],
+            ['type' => 'expense', 'category_id' => $investment->id, 'amount' => 50, 'date' => '2026-12-16'],
+        ]);
+
+        $dashboard = Livewire::actingAs($user)->test(Dashboard::class);
+        $dashboard->assertViewHas('actuals', ['income' => 40000, 'spending' => 41350, 'invested' => 0, 'savings' => -1350])
+            ->assertViewHas('income', '900.00')
+            ->assertViewHas('spending', '638.50')
+            ->assertViewHas('invested', '50.00')
+            ->assertViewHas('savings', '211.50')
+            ->assertViewHas('spendingCategoryBreakdown', fn ($rows): bool => $rows->sole()['actual'] === '413.50'
+                && $rows->sole()['total'] === '638.50')
+            ->assertViewHas('budgetHighlights', fn ($rows): bool => $rows->sole()['status'] === 'safe'
+                && $rows->sole()['projectedBalancePennies'] === -8850)
+            ->assertSeeInOrder(['Projected month-end savings', '£211.50', 'Shortfall to date', '−£13.50'])
+            ->assertSee('£136.50 left')
+            ->assertSeeInOrder(['Needs attention', '£88.50 over limit', 'View all budgets', 'Upcoming payments']);
+
+        $dashboard->dispatch('period-changed', month: 11, year: 2026)
+            ->assertSee('Month total')
+            ->assertDontSee('Projected month-end');
+
+        $dashboard->dispatch('period-changed', month: 1, year: 2027)
+            ->assertSee('Scheduled activity')
+            ->assertViewHas('recentTransactions', fn ($rows): bool => $rows->pluck('date')->map->toDateString()->all() === [
+                '2027-01-05', '2027-01-12', '2027-01-19', '2027-01-26',
+            ])
+            ->assertDontSee('Actual to date')
+            ->assertSee('Projected month-end')
+            ->assertSee('£450.00');
+    }
+
+    public function test_future_activity_shows_only_the_first_five_scheduled_dates_in_order(): void
+    {
+        Carbon::setTestNow('2026-12-15');
+        $user = User::factory()->create(['selected_month' => 1, 'selected_year' => 2027]);
+        $user->transactions()->createMany([
+            ['type' => 'income', 'amount' => 400, 'date' => '2027-01-31'],
+            ['type' => 'expense', 'amount' => 35, 'date' => '2027-01-01', 'is_recurring' => true, 'frequency' => 'weekly'],
+        ]);
+
+        Livewire::actingAs($user)->test(Dashboard::class)
+            ->assertViewHas('recentTransactions', fn ($rows): bool => $rows->pluck('date')->map->toDateString()->all() === [
+                '2027-01-01', '2027-01-08', '2027-01-15', '2027-01-22', '2027-01-29',
+            ]);
+    }
+
+    public function test_forecast_risk_ranks_after_actual_overruns_but_before_near_limits(): void
+    {
+        Carbon::setTestNow('2024-05-15');
+        $user = User::factory()->create();
+        foreach (['Near' => [95, 0], 'Forecast' => [35, '65.01'], 'Over' => [101, 0], 'Exact' => [20, 80]] as $name => [$actual, $future]) {
+            $category = Category::factory()->for($user)->expense()->create(['name' => $name]);
+            Budget::factory()->for($user)->for($category)->create(['month' => 5, 'year' => 2024, 'amount' => 100]);
+            $user->transactions()->createMany([
+                ['type' => 'expense', 'category_id' => $category->id, 'amount' => $actual, 'date' => '2024-05-15'],
+                ['type' => 'expense', 'category_id' => $category->id, 'amount' => $future, 'date' => '2024-05-16'],
+            ]);
+        }
+
+        Livewire::actingAs($user)->test(Dashboard::class)
+            ->assertViewHas('budgetHighlights', fn ($rows): bool => $rows->pluck('category')->all() === ['Over', 'Forecast', 'Near'])
+            ->assertSee('£0.01 over limit');
+        Livewire::actingAs($user)->test(BudgetManager::class)
+            ->assertViewHas('budgetRows', fn ($rows): bool => $rows->pluck('summary.category')->all() === ['Over', 'Forecast', 'Near', 'Exact'])
+            ->assertSee('At limit');
     }
 
     public function test_budget_actuals_ignore_future_projected_recurring_transactions(): void
@@ -319,7 +443,8 @@ final class DashboardTest extends TestCase
             ->test(Dashboard::class)
             ->assertSee('No cash flow data for these months yet.')
             ->assertSee('No spending recorded for this period.')
-            ->assertSee('No budgets for this period.')
+            ->assertSeeInOrder(['No budgets for this period.', 'Set budgets'])
+            ->assertSee('No transactions or statements to review.')
             ->assertSee('No recorded transactions for this period yet.')
             ->assertDontSeeHtml('<canvas id="dashboardTrendChart"');
     }
@@ -395,6 +520,7 @@ final class DashboardTest extends TestCase
         }
 
         Livewire::actingAs($user)->test(Dashboard::class)
+            ->assertSee('View all 5 flagged budgets')
             ->assertViewHas('budgetHighlights', fn ($highlights): bool => $highlights->pluck('category')->all() === ['Zero', 'Over', 'High A']);
     }
 
@@ -497,7 +623,9 @@ final class DashboardTest extends TestCase
             ->assertViewHas('trend', fn (array $trend): bool => $trend['savings'][3] === 0.0
                 && $trend['savings'][4] === -30.0 && $trend['savings'][5] === 70.0)
             ->assertViewHas('recentTransactions', fn ($items): bool => $items->contains('category_id', $saving->id))
-            ->assertSee('Expected remainder')
+            ->assertSee('Actual to date')
+            ->assertSee('Projected month-end')
+            ->assertSee('Savings')
             ->assertDontSee('Estimated month-end remainder');
 
         Livewire::actingAs($user)->test(Dashboard::class)
@@ -609,8 +737,8 @@ final class DashboardTest extends TestCase
 
         Livewire::actingAs($user)->test(Dashboard::class)
             ->assertSee('May 2024 overview')
-            ->assertSee('Next payments from today')
-            ->assertSee('Based on today, including overdue plans. Not filtered by month or included in recorded spending.')
+            ->assertSee('Upcoming payments')
+            ->assertSee('Based on today, including overdue payments. Reminders don’t affect monthly totals.')
             ->assertSee('Overdue bill')
             ->dispatch('period-changed', month: 4, year: 2024)
             ->assertSee('April 2024 overview')

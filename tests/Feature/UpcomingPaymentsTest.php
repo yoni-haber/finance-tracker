@@ -79,7 +79,9 @@ final class UpcomingPaymentsTest extends TestCase
         $this->assertSame(1, $plan->refresh()->completed_occurrences);
         $testable->call('undo', $plan->id)->assertSee('25 Nov 2026');
         $testable->call('confirmDelete', $plan->id)->assertDispatched('open-delete-planned-payment-modal');
-        $testable->call('resetDelete')->assertSet('deletingId', null);
+        $testable->call('resetDelete')->assertSet('deletingId', null)
+            ->call('delete')->assertNotDispatched('close-delete-planned-payment-modal');
+        $this->assertModelExists($plan);
         $this->assertDatabaseCount('planned_payments', 1);
         $testable->call('confirmDelete', $plan->id);
         $testable->call('delete')->assertDispatched('close-delete-planned-payment-modal');
@@ -275,7 +277,7 @@ final class UpcomingPaymentsTest extends TestCase
         Transaction::factory()->for($user)->create(['type' => 'expense', 'date' => '2026-10-01', 'amount' => '12.00']);
         $before = TransactionReport::projectedForMonth($user->id, 10, 2026)->pluck('amount')->all();
         Livewire::actingAs($user)->test(Dashboard::class)
-            ->assertSeeInOrder(['Monthly summary', 'Budgets needing attention', 'Cash flow trend', 'Where spending went', 'dashboard-upcoming-heading', 'Overdue', 'Second', 'Third'])
+            ->assertSeeInOrder(['Monthly summary', 'Needs attention', 'dashboard-upcoming-heading', 'Overdue', 'Second', 'Third', 'Cash flow trend', 'Where spending went'])
             ->assertDontSee('Last')->assertSee('£12.00');
         $this->assertSame($before, TransactionReport::projectedForMonth($user->id, 10, 2026)->pluck('amount')->all());
         $this->assertDatabaseCount('transactions', 1);

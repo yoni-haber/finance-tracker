@@ -16,6 +16,29 @@ final class CashFlowSeriesTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_series_only_loads_one_off_transactions_within_the_chart_window(): void
+    {
+        $user = User::factory()->create();
+        $user->transactions()->createMany([
+            ['type' => 'income', 'date' => '2024-12-31', 'amount' => 10],
+            ['type' => 'income', 'date' => '2025-01-01', 'amount' => 20],
+            ['type' => 'income', 'date' => '2025-02-28', 'amount' => 30],
+            ['type' => 'income', 'date' => '2025-03-01', 'amount' => 40],
+        ]);
+        $loadedDates = [];
+        Transaction::retrieved(static function (Transaction $transaction) use (&$loadedDates): void {
+            $loadedDates[] = $transaction->date->toDateString();
+        });
+
+        foreach ([true, false] as $projected) {
+            $loadedDates = [];
+            $series = CashFlowSeries::endingAt($user->id, 2, 2025, 2, $projected);
+
+            $this->assertSame([20.0, 30.0], $series['income']);
+            $this->assertEqualsCanonicalizing(['2025-01-01', '2025-02-28'], $loadedDates);
+        }
+    }
+
     public function test_default_series_includes_projected_occurrences_and_preserves_chart_shape(): void
     {
         Carbon::setTestNow('2024-06-15');

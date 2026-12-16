@@ -36,22 +36,13 @@ readonly class CsvFileReader
         $isFirstRow = true;
         $hasHeader = $this->bankProfile instanceof BankProfile ? ($this->bankProfile->config['has_header'] ?? BankStatementConfig::CSV_HAS_HEADER_DEFAULT) : BankStatementConfig::CSV_HAS_HEADER_DEFAULT;
 
-        while (!$file->eof()) {
-            $row = $file->fgetcsv(separator: ',', enclosure: '"', escape: '');
-
+        while (is_array($row = $file->fgetcsv(separator: ',', enclosure: '"', escape: ''))) {
             if ($isFirstRow && $hasHeader) {
                 $isFirstRow = false;
                 continue;
             }
 
             $isFirstRow = false;
-
-            // Defensive: SplFileObject::fgetcsv() currently returns [null] at EOF (a truthy array,
-            // caught by the array_filter check below), so this branch is never reached.
-            // It guards against fgetcsv() returning false or null in a future PHP version.
-            if (!$row) {
-                continue;
-            }
 
             if (array_filter($row) === []) {
                 continue;

@@ -70,26 +70,19 @@ class BudgetManager extends Component
             assert($summary !== null);
 
             return ['budget' => $budget, 'summary' => $summary];
-        })->sort(function (array $a, array $b): int {
-            $aSummary = $a['summary'];
-            $bSummary = $b['summary'];
-
-            return ($aSummary['isInvestment'] <=> $bSummary['isInvestment'])
-                ?: ($bSummary['overspent'] <=> $aSummary['overspent'])
-                ?: (($bSummary['percent'] === null) <=> ($aSummary['percent'] === null))
-                ?: ($bSummary['percent'] <=> $aSummary['percent'])
-                ?: strcmp($aSummary['category'], $bSummary['category']);
-        })->values();
+        })->sort(fn (array $a, array $b): int => BudgetProgress::compare($a['summary'], $b['summary']))->values();
         $spendingSummaries = $budgetSummaries->reject(fn (array $summary): bool => $summary['isInvestment']);
         $investmentSummaries = $budgetSummaries->filter(fn (array $summary): bool => $summary['isInvestment']);
         $budgetTotals = [
             'planned' => $spendingSummaries->sum(fn (array $summary): int => Money::normalize($summary['budget'])),
             'spent' => $spendingSummaries->sum(fn (array $summary): int => Money::normalize($summary['actual'])),
+            'projected' => $spendingSummaries->sum(fn (array $summary): int => Money::normalize($summary['projected'])),
         ];
         $budgetTotals['remaining'] = $budgetTotals['planned'] - $budgetTotals['spent'];
         $investmentTotals = [
             'target' => $investmentSummaries->sum(fn (array $summary): int => Money::normalize($summary['budget'])),
             'invested' => $investmentSummaries->sum(fn (array $summary): int => Money::normalize($summary['actual'])),
+            'projected' => $investmentSummaries->sum(fn (array $summary): int => Money::normalize($summary['projected'])),
         ];
         $investmentTotals['toGoal'] = max(0, $investmentTotals['target'] - $investmentTotals['invested']);
 
@@ -105,6 +98,8 @@ class BudgetManager extends Component
             ? $budgetRows->first(fn (array $row): bool => $row['budget']->id === $this->budgetId)
             : null;
 
+        $period = $this->selectedPeriod();
+
         return view('livewire.budgets.manager', [
             'budgets' => $budgets,
             'budgetSummaries' => $budgetSummaries,
@@ -114,8 +109,10 @@ class BudgetManager extends Component
             'editingBudgetSummary' => $editingBudgetRow['summary'] ?? null,
             'editingBudgetCategoryId' => $editingBudgetRow['budget']->category_id ?? null,
             'categories' => $categories,
-            'periodLabel' => $this->selectedPeriod()->label(),
-            'previousPeriodLabel' => $this->selectedPeriod()->previous()->label(),
+            'periodLabel' => $period->label(),
+            'previousPeriodLabel' => $period->previous()->label(),
+            'showActual' => !$period->startOfMonth()->isFuture(),
+            'showProjected' => !$period->startOfMonth()->endOfMonth()->isPast(),
         ]);
     }
 

@@ -43,6 +43,7 @@
                 <select wire:model.live="filterParentCategory"
                         aria-label="Category filter" class="app-field app-filter-select min-w-40 flex-1 sm:flex-none {{ $filterParentCategory ? 'app-filter-select-active' : '' }}">
                     <option value="">All categories</option>
+                    <option value="{{ \App\Models\Transaction::FILTER_UNCATEGORISED }}">Uncategorised</option>
                     @foreach ($filterCategories as $parent)
                         <option value="{{ $parent->id }}">{{ $parent->name }}</option>
                     @endforeach
@@ -110,7 +111,7 @@
                                     <span class="block text-xs app-muted">Recorded</span>
                                 @endif
                             </td>
-                            <td class="px-3 py-2 text-zinc-700 dark:text-zinc-300">{{ $transaction->category->name ?? '—' }}</td>
+                            <td class="px-3 py-2 text-zinc-700 dark:text-zinc-300">{{ $transaction->category?->name ?? 'Uncategorised' }}</td>
                             <td class="px-3 py-2">
                                 <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {{ $transaction->type === \App\Models\Transaction::TYPE_INCOME ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400' }}">
                                     {{ $transaction->type === \App\Models\Transaction::TYPE_INCOME ? 'Money in' : 'Money out' }}

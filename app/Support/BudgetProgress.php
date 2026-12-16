@@ -14,30 +14,36 @@ class BudgetProgress
     /**
      * @param Collection<int, Budget> $budgets
      * @param Collection<int, Transaction> $transactions Projected occurrences for the selected month.
-     * @return Collection<int, array{category: string, category_id: int, budget: string, actual: string, remaining: string, over: string, overspent: bool, percent: int|null, barPercent: int, status: string, isInvestment: bool, goalMet: bool}>
+     * @return Collection<int, array{category: string, category_id: int, budget: string, actual: string, remaining: string, over: string, overspent: bool, percent: int|null, barPercent: int, status: string, isInvestment: bool, goalMet: bool, projected: string, projectedBalancePennies: int, projectedOverspent: bool}>
      */
     public static function forPeriod(Collection $budgets, Collection $transactions, int $month, int $year): Collection
     {
         $periodEnd = SelectedPeriod::clamp($month, $year)->startOfMonth()->endOfMonth();
 
-        $today = now()->endOfDay();
-        $cutoff = $periodEnd->lessThan($today) ? $periodEnd : $today;
+        $today = today()->endOfDay();
+        $expenses = $transactions->filter(fn (Transaction $transaction): bool => $transaction->type === Transaction::TYPE_EXPENSE
+            && $transaction->date->lessThanOrEqualTo($periodEnd));
 
-        $expenses = $transactions->filter(
-            fn (Transaction $transaction): bool => TransactionImpact::expensePennies($transaction) !== 0
-                && $transaction->date->lessThanOrEqualTo($cutoff),
-        );
-
-        return $budgets->map(function (Budget $budget) use ($expenses): array {
+        return $budgets->map(function (Budget $budget) use ($expenses, $today): array {
             $limitPennies = Money::normalize($budget->amount);
             $isInvestment = $budget->category->effectiveExpenseTreatment() === Category::TREATMENT_INVESTMENT;
             $categoryIds = collect([$budget->category_id])
                 ->merge($budget->category->children->pluck('id'))
                 ->all();
 
-            $spentPennies = $expenses
-                ->filter(fn (Transaction $transaction): bool => in_array($transaction->category_id, $categoryIds, true))
-                ->sum(TransactionImpact::expensePennies(...));
+            $spentPennies = 0;
+            $projectedPennies = 0;
+            foreach ($expenses as $expense) {
+                if (!in_array($expense->category_id, $categoryIds, true)) {
+                    continue;
+                }
+
+                $amount = TransactionImpact::expensePennies($expense);
+                $projectedPennies += $amount;
+                if ($expense->date->lessThanOrEqualTo($today)) {
+                    $spentPennies += $amount;
+                }
+            }
 
             $percent = $limitPennies > 0
                 ? (int) round($spentPennies * 100 / $limitPennies)
@@ -63,7 +69,26 @@ class BudgetProgress
                 'status' => $status,
                 'isInvestment' => $isInvestment,
                 'goalMet' => $goalMet,
+                'projected' => Money::fromPennies($projectedPennies),
+                'projectedBalancePennies' => $limitPennies - $projectedPennies,
+                'projectedOverspent' => !$isInvestment && $projectedPennies > $limitPennies,
             ];
         });
+    }
+
+    /**
+     * Show actual overruns first, then forecast overruns, then current usage.
+     *
+     * @param array<string, mixed> $a
+     * @param array<string, mixed> $b
+     */
+    public static function compare(array $a, array $b): int
+    {
+        return ($a['isInvestment'] <=> $b['isInvestment'])
+            ?: ($b['overspent'] <=> $a['overspent'])
+            ?: ($b['projectedOverspent'] <=> $a['projectedOverspent'])
+            ?: (($b['percent'] === null) <=> ($a['percent'] === null))
+            ?: ($b['percent'] <=> $a['percent'])
+            ?: strcmp($a['category'], $b['category']);
     }
 }

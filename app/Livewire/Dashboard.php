@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Livewire;
 
 use App\Livewire\Concerns\InteractsWithSelectedPeriod;
+use App\Models\BankStatementImport;
 use App\Models\Budget;
 use App\Models\Category;
 use App\Models\Transaction;
@@ -13,7 +14,6 @@ use App\Support\CashFlowSeries;
 use App\Support\Money;
 use App\Support\MonthlyFlow;
 use App\Support\PlannedPayments;
-use App\Support\SelectedPeriod;
 use App\Support\TransactionImpact;
 use App\Support\TransactionReport;
 use Illuminate\Contracts\View\View;
@@ -33,10 +33,14 @@ class Dashboard extends Component
     public function render(): View
     {
         $userId = (int) Auth::id();
+        $period = $this->selectedPeriod();
+        $past = $period->startOfMonth()->endOfMonth()->isPast();
+        $future = $period->startOfMonth()->isFuture();
 
         $transactions = TransactionReport::projectedForMonth($userId, $this->periodMonth, $this->periodYear);
 
         $totals = MonthlyFlow::totals($transactions);
+        $actuals = MonthlyFlow::totals($transactions->where('date', '<=', today()->endOfDay()));
         $income = Money::fromPennies($totals['income']);
 
         $spendingTransactions = $transactions->filter(
@@ -67,42 +71,51 @@ class Dashboard extends Component
             ]);
 
         $enumerable = $this->categoryTotals($spendingTransactions, Transaction::TYPE_EXPENSE, $categoryParents)
-            ->filter(fn (array $item): bool => Money::normalize($item['total']) > 0)
+            ->filter(fn (array $item): bool => Money::normalize($item['total']) > 0 || Money::normalize($item['actual']) > 0)
             ->sortByDesc(fn (array $item): int => Money::normalize($item['total']))
             ->values();
 
         $trend = CashFlowSeries::endingAt($userId, $this->periodMonth, $this->periodYear, 6);
-        $budgetHighlights = $budgetSummaries
+        $flaggedBudgets = $budgetSummaries
             ->filter(fn (array $row): bool => $row['isInvestment']
-                ? $this->selectedPeriod()->startOfMonth()->endOfMonth()->isPast() && !$row['goalMet']
-                : in_array($row['status'], ['near', 'limit', 'over'], true))
-            ->sort(fn (array $a, array $b): int => ($b['overspent'] <=> $a['overspent'])
-                ?: (($b['percent'] === null) <=> ($a['percent'] === null))
-                ?: ($b['percent'] <=> $a['percent'])
-                ?: strcmp($a['category'], $b['category']))
-            ->take(3)
-            ->values();
+                ? $past && !$row['goalMet']
+                : $row['projectedOverspent'] || in_array($row['status'], ['near', 'limit', 'over'], true))
+            ->sort(BudgetProgress::compare(...));
 
-        $recentTransactions = Transaction::forUser($userId)
-            ->with('category')
-            ->whereYear('date', $this->periodYear)
-            ->whereMonth('date', $this->periodMonth)
-            ->whereDate('date', '<=', today())
-            ->orderByDesc('date')
+        $pendingImports = BankStatementImport::forUser($userId)
+            ->pending()
+            ->latest()
             ->orderByDesc('id')
-            ->limit(5)
-            ->get();
+            ->get(['id', 'original_filename', 'status']);
+
+        $recentTransactions = $future
+            ? $transactions->sortBy('date')->take(5)->values()
+            : Transaction::forUser($userId)
+                ->with('category')
+                ->whereYear('date', $this->periodYear)
+                ->whereMonth('date', $this->periodMonth)
+                ->whereDate('date', '<=', today())
+                ->orderByDesc('date')
+                ->orderByDesc('id')
+                ->limit(5)
+                ->get();
 
         $this->dispatch('dashboard-trend-updated', chartData: $trend);
 
         return view('livewire.dashboard', [
-            'periodLabel' => SelectedPeriod::clamp($this->periodMonth, $this->periodYear)->label(),
+            'periodLabel' => $period->label(),
+            'showActual' => !$future,
+            'showProjected' => !$past,
+            'actuals' => $actuals,
             'income' => $income,
             'spending' => $spending,
             'invested' => $invested,
             'savings' => $savings,
             'trend' => $trend,
-            'budgetHighlights' => $budgetHighlights,
+            'uncategorisedCount' => $transactions->whereNull('category_id')->count(),
+            'pendingImports' => $pendingImports,
+            'budgetHighlights' => $flaggedBudgets->take(3)->values(),
+            'flaggedBudgetCount' => $flaggedBudgets->count(),
             'budgetSummaries' => $budgetSummaries,
             'hasBudgets' => $budgets->isNotEmpty(),
             'spendingCategoryBreakdown' => $enumerable,
@@ -119,7 +132,7 @@ class Dashboard extends Component
     /**
      * @param Collection<int, Transaction> $transactions
      * @param Collection<int, array{id: int, name: string}> $categoryParents
-     * @return Enumerable<int, array{category: string, category_id: int|null, type: string, total: string}>
+     * @return Enumerable<int, array{category: string, category_id: int|null, type: string, total: string, actual: string}>
      */
     private function categoryTotals(Collection $transactions, string $type, Collection $categoryParents): Enumerable
     {
@@ -145,6 +158,7 @@ class Dashboard extends Component
                     'category_id' => is_int($category) ? $category : null,
                     'type' => $type,
                     'total' => Money::fromPennies($items->sum(TransactionImpact::expensePennies(...))),
+                    'actual' => Money::fromPennies($items->where('date', '<=', today()->endOfDay())->sum(TransactionImpact::expensePennies(...))),
                 ];
             })->values();
     }

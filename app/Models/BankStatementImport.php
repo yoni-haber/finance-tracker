@@ -8,6 +8,7 @@ use App\Support\BankStatementConfig;
 use Database\Factories\BankStatementImportFactory;
 use Eloquent;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -83,6 +84,20 @@ class BankStatementImport extends Model
     public function scopeForUser(Builder $builder, int $userId): Builder
     {
         return $builder->where('user_id', $userId);
+    }
+
+    /**
+     * @param Builder<self> $builder
+     * @return Builder<self>
+     */
+    #[Scope]
+    protected function pending(Builder $builder): Builder
+    {
+        return $builder->whereIn('status', [
+            BankStatementConfig::STATUS_UPLOADED,
+            BankStatementConfig::STATUS_PARSING,
+            BankStatementConfig::STATUS_PARSED,
+        ]);
     }
 
     public function isUploaded(): bool

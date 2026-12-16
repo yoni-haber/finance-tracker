@@ -115,6 +115,25 @@ final class StatementImportManagerTest extends TestCase
             ->assertSet('polling', true);
     }
 
+    public function test_dashboard_link_selects_only_a_pending_import_owned_by_the_user(): void
+    {
+        $user = User::factory()->create();
+        $processing = BankStatementImport::factory()->for($user)->parsing()->create(['created_at' => now()->subHour()]);
+        $latest = BankStatementImport::factory()->for($user)->parsed()->create();
+        $finished = BankStatementImport::factory()->for($user)->committed()->create();
+        $other = BankStatementImport::factory()->parsing()->create();
+
+        Livewire::withQueryParams(['import' => $processing->id])->actingAs($user)->test(StatementImportManager::class)
+            ->assertSet('currentImport.id', $processing->id)
+            ->assertSet('polling', true);
+
+        foreach ([$finished, $other] as $unavailable) {
+            Livewire::withQueryParams(['import' => $unavailable->id])->actingAs($user)->test(StatementImportManager::class)
+                ->assertSet('currentImport.id', $latest->id)
+                ->assertSet('polling', false);
+        }
+    }
+
     public function test_mount_with_no_pending_imports(): void
     {
         $user = User::factory()->create();
