@@ -59,6 +59,22 @@ final class TransactionTest extends TestCase
         );
     }
 
+    public function test_uncategorised_scope_preserves_the_supplied_user_and_expense_filters(): void
+    {
+        $user = User::factory()->create();
+        $expense = ['type' => Transaction::TYPE_EXPENSE, 'category_id' => null];
+        $expected = Transaction::factory()->for($user)->create($expense);
+        Transaction::factory()->for($user)->create(['type' => Transaction::TYPE_EXPENSE]);
+        Transaction::factory()->for($user)->create(['type' => Transaction::TYPE_INCOME, 'category_id' => null]);
+        Transaction::factory()->create($expense);
+
+        $query = Transaction::query()->forUser($user->id)->expense();
+        $filtered = $query->getModel()->scopeForCategory($query, Transaction::FILTER_UNCATEGORISED);
+
+        $this->assertSame($query, $filtered);
+        $this->assertSame([$expected->id], $filtered->pluck('id')->all());
+    }
+
     public function test_non_recurring_transaction_in_month_returns_clone(): void
     {
         $transaction = Transaction::factory()->create([
