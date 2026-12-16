@@ -31,7 +31,7 @@ trait InteractsWithSelectedPeriod
         $this->applyPeriod(SelectedPeriod::clamp($month, $year));
     }
 
-    protected function applyPeriod(SelectedPeriod $period): void
+    private function applyPeriod(SelectedPeriod $period): void
     {
         $this->periodMonth = $period->month;
         $this->periodYear = $period->year;

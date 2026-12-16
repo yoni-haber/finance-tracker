@@ -37,6 +37,20 @@ final class TransactionShortcutsTest extends TestCase
             ->set('filterType', null)->call('openModal')->assertSet('category_id', null)->assertSet('type', 'expense');
     }
 
+    public function test_opening_a_new_entry_without_a_category_skips_the_category_lookup(): void
+    {
+        $manager = Livewire::actingAs(User::factory()->create())->test(TransactionManager::class)->instance();
+        $this->assertInstanceOf(TransactionManager::class, $manager);
+
+        // Isolate the action from the queries needed to render the dropdowns.
+        $this->expectsDatabaseQueryCount(0);
+        foreach ([null, 0, Transaction::FILTER_UNCATEGORISED] as $filter) {
+            $manager->filterParentCategory = $filter;
+            $manager->openModal();
+            $this->assertNull($manager->category_id);
+        }
+    }
+
     public function test_shortcuts_rank_frequent_categories_and_promote_previous_descriptions_for_this_user_and_direction(): void
     {
         $user = User::factory()->create();
@@ -75,6 +89,32 @@ final class TransactionShortcutsTest extends TestCase
             ->assertSeeHtmlInOrder(['Date', 'Category', 'Direction', 'Amount', 'Description', 'Actions', 'Money out', '£12.00', 'Station shop', 'Edit', 'Delete'])
             ->assertSeeHtmlInOrder(['Station shop', '−£12.00', 'Edit', 'Delete'])
             ->assertDontSee('Duplicate');
+    }
+
+    public function test_month_search_only_loads_one_offs_in_the_selected_month_and_eligible_series(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 16));
+        $user = User::factory()->create();
+        $user->transactions()->createMany([
+            ['type' => 'expense', 'description' => 'Gym joining fee', 'amount' => 10, 'date' => '2026-11-30'],
+            ['type' => 'expense', 'description' => 'Gym class', 'amount' => 15, 'date' => '2026-12-01'],
+            ['type' => 'expense', 'description' => 'Gym booking', 'amount' => 20, 'date' => '2027-01-01'],
+        ]);
+        Transaction::factory()->for($user)->recurring('monthly')->create([
+            'type' => 'expense', 'description' => 'Gym membership', 'date' => '2026-10-15',
+        ]);
+
+        // Projecting occurrences would also hide out-of-range rows after loading them.
+        $loaded = [];
+        Transaction::retrieved(static function (Transaction $transaction) use (&$loaded): void {
+            $loaded[] = $transaction->description;
+        });
+
+        Livewire::actingAs($user)->withQueryParams(['search' => 'Gym', 'within' => 'month'])
+            ->test(TransactionManager::class)
+            ->assertViewHas('transactions', fn ($rows): bool => $rows->pluck('description')->all() === ['Gym membership', 'Gym class']);
+
+        $this->assertEqualsCanonicalizing(['Gym class', 'Gym membership'], $loaded);
     }
 
     public function test_month_search_preserves_the_query_filters_and_projected_dates_when_switching_range(): void

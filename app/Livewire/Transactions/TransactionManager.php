@@ -268,7 +268,7 @@ class TransactionManager extends Component
     #[Renderless]
     public function categoryShortcuts(string $type, string $description): array
     {
-        $userId = (int) Auth::id();
+        $userId = Auth::id();
 
         return Transaction::query()
             ->join('categories', 'categories.id', '=', 'transactions.category_id')
@@ -283,7 +283,7 @@ class TransactionManager extends Component
             ->orderByRaw('COUNT(*) DESC, MAX(transactions.id) DESC')
             ->limit(3)
             ->toBase()->get()
-            ->map(static fn ($row): array => ['id' => (int) $row->id, 'name' => (string) $row->name, 'suggested' => $row->hits > 0])
+            ->map(static fn ($row): array => ['id' => $row->id, 'name' => $row->name, 'suggested' => $row->hits > 0])
             ->all()
             |> array_values(...);
     }
