@@ -91,6 +91,12 @@ the page message is revealed instead. Field updates and background polling do
 not interrupt the user's focus or scroll position.
 Opening a different edit form clears validation left over from the previous form.
 
+Transaction confirmations survive the dialog closing. Changing the search,
+filters, month or page clears the confirmation and its saved-entry link.
+**View saved entry** dismisses the banner and focuses the matching row by ID
+and date. On Upcoming Payments, starting another action clears the previous
+message and its Undo link.
+
 Standard Flux dialogs retain their initial layout height until closed. Dynamic
 fields, validation and added rows scroll inside that height; reopening measures
 the content afresh. Width follows the viewport and the dialog's existing maximum
@@ -186,6 +192,9 @@ transaction query per month.
 ### Transaction Views and Search
 
 The selected-month view includes scheduled recurring occurrences for that month.
+One-off entries dated after today show **Upcoming** and switch to **Recorded**
+on their date. Generated entries show **Scheduled occurrence** before their
+date and **Recurring occurrence** from that date onward.
 With an empty search, **All recorded dates** instead lists saved entries across
 all dates, showing each recurring series once without expanding its schedule.
 
@@ -202,7 +211,8 @@ dates, end dates and anchored calendar rules. Results are paginated 20 at a
 time, newest first.
 
 Dated edits default to **This occurrence only**. The original schedule skips
-that date and an independent entry replaces it. **This and future dates**
+that date and an independent entry replaces it. Later edits to the series or
+deletion of the series leave the replacement intact. **This and future dates**
 ends the earlier series, starts a new one and moves later exceptions in one
 database transaction. A split on a shortened month retains the original day
 unless the user changes the date or frequency. **Entire series** edits the
@@ -289,7 +299,8 @@ Key constraints:
 - A category may always be renamed, but its type or parent cannot change after it
   has subcategories, transactions, or budgets.
 - Budget categories must be expense parents.
-- Transaction `category_id` must match the transaction's type.
+- Transactions can use a parent directly or one of its subcategories. The
+  category type must match the transaction's type.
 - Deleting a parent is blocked when any category in its subtree has transactions or budgets.
 
 The category-integrity migration assumes existing category names, hierarchy,
@@ -375,7 +386,7 @@ overdue plans. Upcoming Payments has a compact desktop table, mobile list and an
 same page. Editing a name, note or amount preserves the schedule; changing the next
 due date or repeat choice starts a new schedule. The dashboard shows the next
 three occurrences just below the monthly summary, regardless of the selected
-reporting period. **Mark done** only advances a plan. **Actions → Record transaction**
+reporting period. **Mark done** only advances a plan. **More → Record transaction**
 asks for an amount, payment date and optional category. The confirmed action
 locks the plan, checks the expected due date, records one expense and advances
 the plan together. Only **Mark done** offers Undo.

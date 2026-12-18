@@ -12,7 +12,7 @@
         <div class="grid grid-cols-1 gap-3 min-[23rem]:grid-cols-2 md:grid-cols-3">
             <div class="app-card finance-panel min-[23rem]:col-span-2 min-w-0 p-4 md:col-span-1" @if ($latestEntry) data-finance="{{ $latestEntry->net_worth < 0 ? 'spending' : 'income' }}" @endif>
                 <p class="finance-ink text-sm font-semibold">Latest net worth</p>
-                <p class="mt-2 break-words text-2xl font-semibold tabular-nums {{ $latestEntry && \App\Support\Money::normalize($latestEntry->net_worth) < 0 ? 'text-finance-negative' : ($latestEntry ? 'text-finance-positive' : 'app-muted') }}">{{ $latestEntry ? \App\Support\Money::format($latestEntry->net_worth) : '—' }}</p>
+                <p data-figure="net-worth" class="mt-2 break-words text-2xl font-semibold tabular-nums {{ $latestEntry && \App\Support\Money::normalize($latestEntry->net_worth) < 0 ? 'text-finance-negative' : ($latestEntry ? 'text-finance-positive' : 'app-muted') }}">{{ $latestEntry ? \App\Support\Money::format($latestEntry->net_worth) : '—' }}</p>
                 @if ($snapshotChange)
                     <p class="mt-1 text-sm"><x-snapshot-change :change="$snapshotChange" /></p>
                 @endif
@@ -20,7 +20,7 @@
             @foreach (['assets' => 'Assets', 'liabilities' => 'Liabilities'] as $metric => $label)
                 <div class="app-card finance-panel min-w-0 p-4" @if ($latestEntry) data-finance="{{ $metric === 'assets' ? 'income' : 'spending' }}" @endif>
                     <p class="finance-ink text-sm font-semibold">{{ $label }}</p>
-                    <p class="mt-2 break-words text-xl font-semibold tabular-nums {{ $latestEntry ? ($metric === 'assets' ? 'text-finance-positive' : 'text-finance-negative') : 'app-muted' }} sm:text-2xl">{{ $latestEntry ? \App\Support\Money::format($latestEntry->$metric) : '—' }}</p>
+                    <p data-figure="{{ $metric }}" class="mt-2 break-words text-xl font-semibold tabular-nums {{ $latestEntry ? ($metric === 'assets' ? 'text-finance-positive' : 'text-finance-negative') : 'app-muted' }} sm:text-2xl">{{ $latestEntry ? \App\Support\Money::format($latestEntry->$metric) : '—' }}</p>
                     @if ($snapshotChange)
                         <p class="mt-1 text-sm"><x-snapshot-change :change="$snapshotChange" :metric="$metric" /></p>
                     @endif

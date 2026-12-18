@@ -32,19 +32,19 @@
         <div class="sm:hidden">
             <p class="mt-1 text-sm tabular-nums app-muted">{{ $summary['total'] }} {{ Str::plural('transaction', $summary['total']) }} · {{ $summary['new_transactions'] }} to import · {{ $summary['duplicates'] }} {{ Str::plural('duplicate', $summary['duplicates']) }}</p>
             <p class="mt-3 flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-                {{ $netLabel }} <span class="text-lg font-semibold tabular-nums finance-ink">{{ $netAmount }}</span>
+                {{ $netLabel }} <span data-figure="mobile-net" class="text-lg font-semibold tabular-nums finance-ink">{{ $netAmount }}</span>
             </p>
         </div>
         <dl class="mt-5 hidden gap-x-5 gap-y-4 border-t border-app-border pt-4 sm:grid sm:grid-cols-4">
             @foreach (['Total transactions' => $summary['total'], 'To import' => $summary['new_transactions'], 'Skipped duplicates' => $summary['duplicates']] as $label => $count)
                 <div>
                     <dt class="text-sm app-muted">{{ $label }}</dt>
-                    <dd class="mt-1 text-xl font-semibold tabular-nums {{ $loop->last ? 'app-muted' : '' }}">{{ $count }}</dd>
+                    <dd data-figure="count-{{ $loop->index }}" class="mt-1 text-xl font-semibold tabular-nums {{ $loop->last ? 'app-muted' : '' }}">{{ $count }}</dd>
                 </div>
             @endforeach
             <div>
                 <dt class="text-sm app-muted">{{ $netLabel }}</dt>
-                <dd class="mt-1 text-xl font-semibold tabular-nums finance-ink">{{ $netAmount }}</dd>
+                <dd data-figure="net" class="mt-1 text-xl font-semibold tabular-nums finance-ink">{{ $netAmount }}</dd>
             </div>
         </dl>
         <div class="mt-1 flex flex-wrap items-start justify-between gap-x-3 max-[23rem]:flex-col sm:mt-3 sm:items-center sm:gap-x-4">

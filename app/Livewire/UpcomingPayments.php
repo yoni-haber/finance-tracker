@@ -59,8 +59,7 @@ class UpcomingPayments extends Component
     public function openCreate(): void
     {
         $this->resetForm();
-        $this->status = '';
-        $this->statusUndoId = null;
+        $this->clearFeedback();
         $this->due_on = today()->toDateString();
         $this->dispatch('open-planned-payment-modal');
     }
@@ -69,8 +68,7 @@ class UpcomingPayments extends Component
     {
         $plannedPayment = $this->ownedPayment($id);
         $this->resetForm();
-        $this->status = '';
-        $this->statusUndoId = null;
+        $this->clearFeedback();
         $this->editingId = $id;
         $this->name = $plannedPayment->name;
         $this->note = $plannedPayment->note;
@@ -134,9 +132,9 @@ class UpcomingPayments extends Component
     public function openRecord(int $id, string $expectedDue): void
     {
         $payment = $this->ownedPayment($id);
+        $this->clearFeedback();
         if ($payment->nextDueDate()?->toDateString() !== $expectedDue) {
             $this->status = 'This payment has already moved to another date.';
-            $this->statusUndoId = null;
 
             return;
         }
@@ -213,6 +211,7 @@ class UpcomingPayments extends Component
     public function confirmDelete(int $id): void
     {
         $plannedPayment = $this->ownedPayment($id);
+        $this->clearFeedback();
         $this->deletingId = $id;
         $this->deletingName = $plannedPayment->name;
         $this->dispatch('open-delete-planned-payment-modal');
@@ -229,6 +228,11 @@ class UpcomingPayments extends Component
         $this->status = 'Payment plan deleted.';
         $this->statusUndoId = null;
         $this->dispatch('close-delete-planned-payment-modal');
+    }
+
+    private function clearFeedback(): void
+    {
+        $this->reset('status', 'statusUndoId');
     }
 
     public function resetForm(): void

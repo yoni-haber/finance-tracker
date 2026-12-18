@@ -18,6 +18,7 @@ use App\Support\TransactionReport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 final class UpcomingPaymentsTest extends TestCase
@@ -66,6 +67,29 @@ final class UpcomingPaymentsTest extends TestCase
         $this->assertDatabaseHas('planned_payments', ['id' => $plan->id, 'completed_occurrences' => 1]);
         $testable->call('undo', $plan->id)->assertSee('31 Mar 2026');
         $this->assertSame(0, $plan->refresh()->completed_occurrences);
+    }
+
+    #[TestWith(['openCreate'])]
+    #[TestWith(['edit'])]
+    #[TestWith(['openRecord'])]
+    #[TestWith(['confirmDelete'])]
+    public function test_starting_another_payment_action_clears_previous_feedback_and_undo(string $action): void
+    {
+        $user = User::factory()->create();
+        $plan = $user->plannedPayments()->create([
+            'name' => 'Water', 'amount' => '30', 'first_due_on' => '2026-03-10', 'frequency' => 'quarterly',
+        ]);
+        $arguments = match ($action) {
+            'openCreate' => [],
+            'openRecord' => [$plan->id, '2026-06-10'],
+            default => [$plan->id],
+        };
+
+        Livewire::actingAs($user)->test(UpcomingPayments::class)
+            ->call('markDone', $plan->id, '2026-03-10')
+            ->assertSee('Payment marked done.')->assertSee('Undo')->assertSet('statusUndoId', $plan->id)
+            ->call($action, ...$arguments)
+            ->assertSet('status', '')->assertSet('statusUndoId', null)->assertDontSeeHtml('data-action-feedback');
     }
 
     public function test_one_off_can_be_restored_and_delete_requires_confirmed_action(): void

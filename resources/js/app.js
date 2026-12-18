@@ -1,4 +1,5 @@
 import { installUiFeedback } from './ui-feedback';
+import { installFigureMotion } from './figures';
 import { focusTransactionAmountOnOpen } from './transactions';
 import './ledger-navigation';
 
@@ -21,6 +22,7 @@ if (document.readyState === 'loading') {
 document.addEventListener('livewire:navigated', hydrateChartsIfPresent);
 
 document.addEventListener('livewire:init', () => {
+    installFigureMotion(window.Livewire);
     installUiFeedback({ document, Livewire: window.Livewire, MutationObserver, requestAnimationFrame });
 
     window.Livewire.on('dashboard-trend-updated', async (payload) => {

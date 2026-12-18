@@ -42,12 +42,12 @@
             @foreach (['income' => 'Income', 'spending' => 'Spending', 'invested' => 'Invested', 'savings' => 'Savings'] as $key => $label)
                 <div class="app-card finance-panel min-w-0 p-3 sm:p-4" data-finance="{{ $key }}">
                     <p class="finance-ink text-sm font-semibold">{{ $label }}</p>
-                    <p class="mt-1 break-words text-xl font-semibold tracking-tight tabular-nums sm:text-2xl {{ $insights[$key] < 0 ? 'text-finance-negative' : 'finance-ink' }}">
+                    <p data-figure="range-{{ $key }}" class="mt-1 break-words text-xl font-semibold tracking-tight tabular-nums sm:text-2xl {{ $insights[$key] < 0 ? 'text-finance-negative' : 'finance-ink' }}">
                         {{ \App\Support\Money::displayPennies($insights[$key]) }}
                     </p>
                     @if ($key !== 'income')
                         @php($rate = $insights[$key === 'invested' ? 'investmentRate' : $key . 'Rate'])
-                        <p class="mt-1 text-xs app-muted">{{ $rate === null ? 'No income for a rate' : $rate . '% of income' }}</p>
+                        <p data-figure="rate-{{ $key }}" class="mt-1 text-xs app-muted">{{ $rate === null ? 'No income for a rate' : $rate . '% of income' }}</p>
                     @endif
                 </div>
             @endforeach
@@ -103,7 +103,7 @@
         @include('livewire.reports.averages')
     </section>
 
-    <div class="grid items-start gap-5 xl:grid-cols-2">
+    <div class="grid gap-5 xl:grid-cols-2">
         @include('livewire.reports.category-changes')
 
         <section class="app-card min-w-0 p-4 sm:p-6" aria-labelledby="budgets-heading">
@@ -130,7 +130,7 @@
             <div class="mt-4 flex flex-wrap items-start gap-x-12 gap-y-4 border-y border-app-border py-4">
                 <div>
                     <p class="text-sm app-muted">Latest net worth · {{ $snapshot['latest']->date->format('j M Y') }}</p>
-                    <p class="mt-1 text-2xl font-semibold tabular-nums {{ $snapshot['latest']->net_worth < 0 ? 'text-finance-negative' : 'text-finance-positive' }}">{{ \App\Support\Money::displayPennies(\App\Support\Money::normalize($snapshot['latest']->net_worth)) }}</p>
+                    <p data-figure="net-worth" class="mt-1 text-2xl font-semibold tabular-nums {{ $snapshot['latest']->net_worth < 0 ? 'text-finance-negative' : 'text-finance-positive' }}">{{ \App\Support\Money::displayPennies(\App\Support\Money::normalize($snapshot['latest']->net_worth)) }}</p>
                 </div>
                 @if ($change)
                     <div class="min-w-0 flex-1 basis-[26rem]">

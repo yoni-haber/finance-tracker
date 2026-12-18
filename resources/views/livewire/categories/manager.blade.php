@@ -28,13 +28,13 @@
                     @if ($section['parents']->isEmpty())
                         <p class="app-empty">No {{ strtolower($section['label']) }} categories yet.</p>
                     @else
-                        <div class="space-y-3">
+                        <div class="space-y-2.5">
                             @foreach ($section['parents'] as $parent)
                                 @php
                                     $groupTransactions = $parent->transactions_count + $parent->children->sum('transactions_count');
                                 @endphp
                                 <div class="@container/group min-w-0 overflow-hidden rounded-xl border border-app-border">
-                                    <div class="flex flex-wrap items-start justify-between gap-3 bg-zinc-50 px-4 py-3 dark:bg-zinc-800">
+                                    <div class="flex flex-wrap items-center justify-between gap-x-3 bg-zinc-50 px-4 pt-2 pb-0.5 dark:bg-zinc-800">
                                         <div class="min-w-0 flex-1">
                                             <div class="flex flex-wrap items-center gap-2">
                                                 <h4 class="min-w-0 [overflow-wrap:anywhere] font-semibold">{{ $parent->name }}</h4>
@@ -59,7 +59,7 @@
                                     @if ($parent->children->isNotEmpty())
                                         <ul class="divide-y divide-app-border border-t border-app-border">
                                             @foreach ($parent->children as $sub)
-                                                <li class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                                                <li class="flex flex-wrap items-center justify-between gap-x-2 px-4 pt-1.5 pb-0.5">
                                                     <div class="min-w-0 flex-1 border-l-2 border-app-border pl-3">
                                                         <p class="[overflow-wrap:anywhere] text-sm font-medium">{{ $sub->name }}</p>
                                                         <a href="{{ route('transactions', ['scope' => 'all', 'category' => $parent->id, 'subcategory' => $sub->id]) }}" wire:navigate class="app-link inline-flex min-h-10 items-center rounded text-xs underline decoration-current/40 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600" aria-label="View {{ $sub->transactions_count }} recorded {{ \Illuminate\Support\Str::plural('transaction', $sub->transactions_count) }} in {{ $sub->name }}">{{ $sub->transactions_count }} {{ \Illuminate\Support\Str::plural('transaction', $sub->transactions_count) }} <span aria-hidden="true" class="ml-1">↗</span></a>

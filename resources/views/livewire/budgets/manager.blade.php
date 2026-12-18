@@ -10,7 +10,7 @@
             <section class="app-card finance-panel min-w-0 p-3 sm:p-5" data-finance="{{ $investment ? 'invested' : 'spending' }}" aria-label="{{ $heading }}">
                 <div class="flex flex-wrap items-baseline justify-between gap-2">
                     <h2 class="finance-ink text-base sm:text-lg font-semibold">{{ $heading }}</h2>
-                    <span class="text-sm font-semibold tabular-nums app-muted">£{{ \App\Support\Money::formatPennies($limit) }} {{ $investment ? 'target' : 'planned' }}</span>
+                    <span data-figure="{{ $heading }}-limit" class="text-sm font-semibold tabular-nums app-muted">£{{ \App\Support\Money::formatPennies($limit) }} {{ $investment ? 'target' : 'planned' }}</span>
                 </div>
                 <dl class="mt-3 grid grid-cols-[1fr_auto_auto] max-[23rem]:grid-cols-[1fr_auto] items-baseline gap-x-3 text-sm tabular-nums">
                     @foreach (['actual' => $actual, 'projected' => $projected] as $basis => $value)
@@ -31,8 +31,8 @@
                                     {{ $showProjected ? 'Actual to date' : 'Month total' }}
                                 @endif
                             </dt>
-                            <dd class="text-right text-base sm:text-lg {{ $basis === 'projected' && $showActual ? 'finance-context font-medium' : 'finance-ink font-semibold' }}">{{ $value < 0 ? '−' : '' }}£{{ \App\Support\Money::formatPennies(abs($value)) }}</dd>
-                            <dd class="text-right font-medium max-[23rem]:col-span-full {{ $tone }}">
+                            <dd data-figure="{{ $heading }}-{{ $basis }}" class="text-right text-base sm:text-lg {{ $basis === 'projected' && $showActual ? 'finance-context font-medium' : 'finance-ink font-semibold' }}">{{ $value < 0 ? '−' : '' }}£{{ \App\Support\Money::formatPennies(abs($value)) }}</dd>
+                            <dd data-figure="{{ $heading }}-{{ $basis }}-balance" class="text-right font-medium max-[23rem]:col-span-full {{ $tone }}">
                                 @if ($investment && $balance <= 0)
                                     {{ $limit === 0 ? 'No target' : 'Goal met' }}
                                 @else
@@ -137,7 +137,7 @@
                                 default => $summary['percent'] . '%',
                             };
                         @endphp
-                        <tr class="hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
+                        <tr wire:key="budget-row-{{ $budget->category_id }}" class="hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
                             <td class="px-3 py-2 font-medium text-app-ink"><a class="app-link inline-flex min-h-10 items-center [overflow-wrap:anywhere]" href="{{ route('transactions', ['type' => 'expense', 'category' => $budget->category_id]) }}" wire:navigate>{{ $budget->category->name }}</a>@if ($summary['isInvestment']) <span class="finance-tag ml-1" data-finance="invested">Investment goal</span>@endif</td>
                             <td class="px-3 py-2 text-right tabular-nums app-muted">{{ \App\Support\Money::format($summary['budget']) }}</td>
                             @if ($showActual)
@@ -156,7 +156,7 @@
                                          aria-label="{{ $summary['category'] }} {{ $summary['isInvestment'] ? 'goal progress' : 'budget used' }}" aria-valuemin="0" aria-valuemax="100"
                                          aria-valuenow="{{ $summary['barPercent'] }}"
                                          aria-valuetext="{{ $summary['isInvestment'] ? $summary['percent'] . '% of goal reached' : ($summary['percent'] === null ? 'Over budget with no limit' : $budgetUsageLabel . ' used') }}">
-                                        <div class="h-2 rounded-full {{ $budgetBar }}" style="width: {{ $summary['barPercent'] }}%"></div>
+                                        <div class="h-2 rounded-full {{ $budgetBar }}" style="--progress: {{ $summary['barPercent'] }}%"></div>
                                     </div>
                                     <span class="mt-1 block text-xs {{ $budgetTone }}">
                                         {{ $summary['isInvestment'] ? $summary['percent'] . '% of goal' : ($summary['percent'] === null ? 'Over budget' : $budgetUsageLabel . ' used') }}
@@ -205,7 +205,7 @@
                         default => $summary['percent'] . '%',
                     };
                 @endphp
-                <article class="p-4">
+                <article wire:key="budget-mobile-{{ $budget->category_id }}" class="p-4">
                     <div class="flex flex-wrap items-start justify-between gap-2">
                         <h3 class="font-semibold"><a class="app-link inline-flex min-h-10 items-center [overflow-wrap:anywhere]" href="{{ route('transactions', ['type' => 'expense', 'category' => $budget->category_id]) }}" wire:navigate>{{ $summary['category'] }}</a></h3>
                         <span class="text-sm tabular-nums {{ $summary['isInvestment'] ? 'text-finance-investment' : 'app-muted' }}">{{ \App\Support\Money::format($summary['budget']) }} {{ $summary['isInvestment'] ? 'target' : 'limit' }}</span>
@@ -224,7 +224,7 @@
                             </span>
                         </div>
                         <div class="mt-3 h-2 rounded-full bg-zinc-200 dark:bg-zinc-700" role="progressbar" aria-label="{{ $summary['category'] }} {{ $summary['isInvestment'] ? 'goal progress' : 'budget used' }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $summary['barPercent'] }}" aria-valuetext="{{ $summary['isInvestment'] ? $summary['percent'] . '% of goal reached' : ($summary['percent'] === null ? 'Over budget' : $budgetUsageLabel . ' used') }}">
-                            <div class="h-2 rounded-full {{ $budgetBar }}" style="width: {{ $summary['barPercent'] }}%"></div>
+                            <div class="h-2 rounded-full {{ $budgetBar }}" style="--progress: {{ $summary['barPercent'] }}%"></div>
                         </div>
                     @endif
                     @if ($showProjected)

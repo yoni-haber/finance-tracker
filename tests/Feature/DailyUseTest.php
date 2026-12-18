@@ -186,6 +186,26 @@ final class DailyUseTest extends TestCase
         $this->assertSame('95.00', $december->sole(fn ($row): bool => $row->date->day === 29)->amount);
     }
 
+    public function test_an_edited_future_occurrence_becomes_a_one_off_and_survives_series_deletion(): void
+    {
+        $series = $this->expense('2026-11-18', 'Rent', 700, 'monthly');
+        $ledger = Livewire::test(TransactionManager::class)
+            ->assertSee('Scheduled occurrence')->assertDontSee('Upcoming')
+            ->call('edit', $series->id, '2026-12-18')->set('amount', '650')
+            ->call('save')->assertHasNoErrors()
+            ->assertSee('Upcoming')->assertDontSee('Scheduled occurrence')
+            ->assertViewHas('transactions', fn ($rows): bool => $rows->sole()->amount === '650.00');
+
+        $this->travelTo('2026-12-18 00:00');
+        $ledger->call('$refresh')->assertSee('Recorded')->assertDontSee('Upcoming')
+            ->dispatch('period-changed', month: 1, year: 2027)->assertSee('£700.00')
+            ->call('confirmDelete', $series->id)->call('delete', true)->assertHasNoErrors();
+        $remaining = Transaction::sole();
+        $this->assertFalse($remaining->is_recurring);
+        $this->assertSame('650.00', $remaining->amount);
+        $this->assertSame('2026-12-18', $remaining->date->toDateString());
+    }
+
     public function test_future_edit_preserves_historical_amounts_the_end_date_and_skipped_dates(): void
     {
         $series = $this->expense('2026-07-07', 'Groceries', 100, 'weekly');
@@ -254,7 +274,9 @@ final class DailyUseTest extends TestCase
             ->call('openModal')->set('date', '2026-11-15')->set('description', 'Outside filter')->set('amount', '10')
             ->call('save')->assertHasNoErrors()->assertSee('View saved entry')->assertDontSee('Outside filter')
             ->call('viewSavedEntry')->assertSet('search', '')->assertSet('periodMonth', 11)->assertSee('Outside filter')
-            ->assertDispatched('reveal-saved-entry')->assertDispatchedTo(PeriodSelector::class, 'period-changed', month: 11, year: 2026);
+            ->assertDontSeeHtml('data-action-feedback')->assertSeeHtml('data-saved-row')
+            ->assertDispatched('reveal-saved-entry')->assertDispatchedTo(PeriodSelector::class, 'period-changed', month: 11, year: 2026)
+            ->call('$refresh')->assertDontSeeHtml('data-saved-row');
         $this->assertSame(11, $this->user->refresh()->selected_month);
     }
 

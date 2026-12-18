@@ -11,13 +11,13 @@
     <section aria-label="Monthly summary" class="app-card finance-panel monthly-summary tabular-nums" data-finance="{{ $savings < 0 ? 'spending' : 'savings' }}">
         <div class="min-w-0 self-center @container">
             <h2 class="font-medium">{{ $showProjected ? 'Projected month-end' : 'Month-end' }} {{ $savings < 0 ? 'shortfall' : 'savings' }}</h2>
-            <p class="monthly-remainder finance-ink">
+            <p data-figure="savings" class="monthly-remainder finance-ink">
                 {{ $savings < 0 ? '−' : '' }}{{ \App\Support\Money::format(ltrim($savings, '-')) }}
             </p>
             @if ($showActual && $showProjected)
                 <p class="mt-2 text-sm">
                     <span class="app-muted">{{ $actuals['savings'] < 0 ? 'Shortfall' : 'Savings' }} to date</span>
-                    <span class="ml-1 font-semibold {{ $actuals['savings'] < 0 ? 'text-finance-negative' : 'text-finance-savings' }}">{{ $actuals['savings'] < 0 ? '−' : '' }}£{{ \App\Support\Money::formatPennies(abs($actuals['savings'])) }}</span>
+                    <span data-figure="actual-savings" class="ml-1 font-semibold {{ $actuals['savings'] < 0 ? 'text-finance-negative' : 'text-finance-savings' }}">{{ $actuals['savings'] < 0 ? '−' : '' }}£{{ \App\Support\Money::formatPennies(abs($actuals['savings'])) }}</span>
                 </p>
             @endif
             <p class="mt-1 text-sm app-muted">After spending and investments.</p>
@@ -36,10 +36,10 @@
                         <tr data-finance="{{ $key }}">
                             <th scope="row" class="finance-ink py-2 text-left font-semibold">{{ $label }}</th>
                             @if ($showActual)
-                                <td class="py-2 pl-2 font-semibold sm:text-base {{ $actuals[$key] < 0 ? 'text-finance-negative' : '' }}">{{ $actuals[$key] < 0 ? '−' : '' }}£{{ \App\Support\Money::formatPennies(abs($actuals[$key])) }}</td>
+                                <td data-figure="actual-{{ $key }}" class="py-2 pl-2 font-semibold sm:text-base {{ $actuals[$key] < 0 ? 'text-finance-negative' : '' }}">{{ $actuals[$key] < 0 ? '−' : '' }}£{{ \App\Support\Money::formatPennies(abs($actuals[$key])) }}</td>
                             @endif
                             @if ($showProjected)
-                                <td class="py-2 pl-2 sm:text-base {{ $showActual ? 'finance-context' : 'font-semibold' }} {{ $projected < 0 ? 'text-finance-negative' : '' }}">{{ $projected < 0 ? '−' : '' }}{{ \App\Support\Money::format(ltrim($projected, '-')) }}</td>
+                                <td data-figure="projected-{{ $key }}" class="py-2 pl-2 sm:text-base {{ $showActual ? 'finance-context' : 'font-semibold' }} {{ $projected < 0 ? 'text-finance-negative' : '' }}">{{ $projected < 0 ? '−' : '' }}{{ \App\Support\Money::format(ltrim($projected, '-')) }}</td>
                             @endif
                         </tr>
                     @endforeach
@@ -93,7 +93,7 @@
                             ? 'Just under 100%'
                             : $summary['percent'] . '%';
                     @endphp
-                    <div class="py-3">
+                    <div wire:key="highlight-{{ $summary['category_id'] }}" class="py-3">
                         <div class="flex flex-wrap justify-between gap-x-2 gap-y-1">
                             <a class="app-link inline-flex min-h-10 items-center font-medium [overflow-wrap:anywhere]" href="{{ route('transactions', ['type' => 'expense', 'category' => $summary['category_id']]) }}" wire:navigate>{{ $summary['category'] }}</a>
                             @if ($showActual)
@@ -113,7 +113,7 @@
                         @if ($showActual)
                             <p class="mt-1 text-xs app-muted">{{ \App\Support\Money::format($summary['actual']) }} of {{ \App\Support\Money::format($summary['budget']) }} {{ $summary['isInvestment'] ? 'invested' : 'spent' }}{{ $showProjected ? ' to date' : '' }}</p>
                             <div class="mt-2 h-1.5 rounded-full bg-[#e8eee6] dark:bg-[#314539]" role="progressbar" aria-label="{{ $summary['category'] }} {{ $summary['isInvestment'] ? 'goal progress' : 'budget used' }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $summary['barPercent'] }}" aria-valuetext="{{ $summary['isInvestment'] ? $summary['percent'] . '% of goal reached' : ($summary['percent'] === null ? 'Over budget with no limit' : $budgetUsageLabel . ' used') }}">
-                                <div class="h-1.5 rounded-full {{ $budgetBar }}" style="width: {{ $summary['barPercent'] }}%"></div>
+                                <div class="h-1.5 rounded-full {{ $budgetBar }}" style="--progress: {{ $summary['barPercent'] }}%"></div>
                             </div>
                         @endif
                         @if ($showProjected && $summary['projected'] !== $summary['actual'])
@@ -195,7 +195,7 @@
     </div>
 
     <div class="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(320px,1fr)]">
-        <section class="app-card min-w-0 p-5 sm:p-6" aria-labelledby="dashboard-trend-heading">
+        <section class="app-card flex min-w-0 flex-col p-5 sm:p-6" aria-labelledby="dashboard-trend-heading">
             <div class="flex items-start justify-between gap-4">
                 <div class="min-w-0 flex-1">
                     <h2 id="dashboard-trend-heading" class="text-lg font-semibold tracking-tight">Cash flow trend</h2>
@@ -204,8 +204,10 @@
                 <a class="app-link mt-1 shrink-0 whitespace-nowrap text-sm" href="{{ route('reports') }}" wire:navigate>Explore reports</a>
             </div>
             @if (collect($trend['income'])->merge($trend['spending'])->merge($trend['invested'])->merge($trend['savings'])->contains(fn ($value) => (float) $value !== 0.0))
-                <div class="mt-6 h-64">
-                    <canvas id="dashboardTrendChart" wire:ignore data-chart-data='@json($trend)' role="img" aria-label="Monthly income, spending, investing, and savings trend" aria-describedby="dashboard-trend-data"></canvas>
+                <div class="relative mt-6 min-h-64 max-h-80 flex-1">
+                    <div class="absolute inset-0">
+                        <canvas id="dashboardTrendChart" wire:ignore data-chart-data='@json($trend)' role="img" aria-label="Monthly income, spending, investing, and savings trend" aria-describedby="dashboard-trend-data"></canvas>
+                    </div>
                 </div>
             @else
                 <p class="mt-6 rounded-xl bg-[#f4f7f2] px-5 py-10 text-center text-sm app-muted dark:bg-[#26362b]">
@@ -245,11 +247,11 @@
                         <tbody class="divide-y divide-app-border">
                             @foreach ($spendingCategoryBreakdown as $category)
                                 <tr @if ($loop->iteration > 5) x-show="expanded" x-cloak @endif>
-                                    <th scope="row" class="py-3 text-left font-medium [overflow-wrap:anywhere]">
+                                    <th scope="row" class="py-1 text-left font-medium [overflow-wrap:anywhere]">
                                         <a class="app-link inline-flex min-h-10 items-center [overflow-wrap:anywhere]" href="{{ route('transactions', ['type' => 'expense', 'category' => $category['category_id'] ?? $uncategorised]) }}" wire:navigate>{{ $category['category'] }}</a>
                                     </th>
-                                    @if ($showActual)<td class="py-3 pl-2 text-right font-semibold">{{ \App\Support\Money::format($category['actual']) }}</td>@endif
-                                    @if ($showProjected)<td class="py-3 pl-2 text-right {{ $showActual ? 'finance-context' : 'font-semibold' }}">{{ \App\Support\Money::format($category['total']) }}</td>@endif
+                                    @if ($showActual)<td data-figure="actual-category-{{ $category['category_id'] }}" class="py-1 pl-2 text-right font-semibold">{{ \App\Support\Money::format($category['actual']) }}</td>@endif
+                                    @if ($showProjected)<td data-figure="projected-category-{{ $category['category_id'] }}" class="py-1 pl-2 text-right {{ $showActual ? 'finance-context' : 'font-semibold' }}">{{ \App\Support\Money::format($category['total']) }}</td>@endif
                                 </tr>
                             @endforeach
                         </tbody>

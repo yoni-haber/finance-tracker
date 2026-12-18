@@ -8,7 +8,7 @@
     @endif
     <flux:dropdown position="bottom" align="end">
         <button type="button" data-payment-menu class="app-link inline-flex min-h-11 items-center gap-1">
-            Actions<span class="sr-only"> for {{ $payment->name }} due {{ $due->format('j M Y') }}</span>
+            More<span class="sr-only"> for {{ $payment->name }} due {{ $due->format('j M Y') }}</span>
             <flux:icon.chevron-down class="size-4" />
         </button>
         <flux:menu>

@@ -1,5 +1,5 @@
 <div class="space-y-5 sm:space-y-7">
-    <x-page-header title="Upcoming Payments" description="Mark done updates the reminder. To add an expense too, choose Record transaction from Actions.">
+    <x-page-header title="Upcoming Payments" description="Mark done updates the reminder. To add an expense too, choose Record transaction from More.">
         <x-create-action label="Add payment" wire:click="openCreate">
             <span>+ Add<span class="@max-[24rem]/page-header:sr-only"> payment</span></span>
         </x-create-action>

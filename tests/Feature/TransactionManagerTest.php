@@ -195,11 +195,16 @@ final class TransactionManagerTest extends TestCase
             ->call('save')
             ->assertHasNoErrors()
             ->assertSet('status', 'Transaction saved successfully.')
+            ->call('resetForm')
+            ->assertSee('View saved entry')
             ->set('search', 'Coffee')
+            ->assertSet('status', '')
+            ->assertSet('savedDate', null)
+            ->assertSet('savedTransactionId', null)
+            ->assertDontSee('View saved entry')
             ->set('search', '')
-            ->assertSee('Transaction saved successfully.')
-            ->call('openModal')
-            ->assertSet('status', '');
+            ->assertDontSee('Transaction saved successfully.')
+            ->call('viewSavedEntry')->assertNotDispatched('reveal-saved-entry');
 
         $this->assertDatabaseHas('transactions', [
             'user_id' => $user->id,
@@ -209,6 +214,36 @@ final class TransactionManagerTest extends TestCase
             'frequency' => null,
             'recurring_until' => null,
         ]);
+    }
+
+    public function test_ledger_navigation_retires_feedback_even_when_already_on_the_first_page(): void
+    {
+        $ledger = Livewire::actingAs(User::factory()->create())->test(TransactionManager::class);
+        $ledger->set('amount', '10')->call('save')->assertSee('View saved entry')
+            ->set('filterType', 'income')->assertDontSeeHtml('data-action-feedback')
+            ->set('amount', '20')->call('save')->assertSee('View saved entry')
+            ->call('clearFilters')->assertDontSeeHtml('data-action-feedback')
+            ->set('amount', '30')->call('save')->assertSee('View saved entry')
+            ->set('searchScope', 'history')->assertDontSeeHtml('data-action-feedback')
+            ->set('amount', '40')->call('save')->assertSee('View saved entry')
+            ->dispatch('period-changed', month: 5, year: 2024)->assertDontSeeHtml('data-action-feedback')
+            ->set('scope', 'all')->set('amount', '50')->call('save')->assertSee('View saved entry')
+            ->call('nextPage')->assertDontSeeHtml('data-action-feedback');
+    }
+
+    #[TestWith(['openModal'])]
+    #[TestWith(['edit'])]
+    #[TestWith(['confirmDelete'])]
+    #[TestWith(['save'])]
+    public function test_starting_a_new_action_clears_the_previous_saved_entry(string $action): void
+    {
+        $ledger = Livewire::actingAs(User::factory()->create())->test(TransactionManager::class)
+            ->set('amount', '10')->call('save')->assertSee('View saved entry');
+        $arguments = in_array($action, ['edit', 'confirmDelete'], true) ? [Transaction::sole()->id] : [];
+
+        $ledger->call($action, ...$arguments)
+            ->assertSet('status', '')->assertSet('savedDate', null)->assertSet('savedTransactionId', null)
+            ->assertDontSeeHtml('data-action-feedback');
     }
 
     public function test_save_creates_recurring_monthly_transaction(): void
@@ -427,7 +462,10 @@ final class TransactionManagerTest extends TestCase
             ->assertDispatched('open-delete-transaction-modal')
             ->call('delete')
             ->assertDispatched('close-delete-transaction-modal')
-            ->assertHasNoErrors();
+            ->assertHasNoErrors()
+            ->assertSee('Transaction removed.')
+            ->assertDontSee('View saved entry')
+            ->set('scope', 'all')->assertDontSee('Transaction removed.');
 
         $this->assertDatabaseMissing('transactions', ['id' => $transaction->id]);
     }

@@ -2,13 +2,10 @@
     <x-page-header title="Transactions" period-key="transactions">
         <x-create-action label="New transaction" wire:click="openModal" data-new-transaction />
     </x-page-header>
-    @php
-        $hasSavedEntry = $savedDate && $savedTransactionId && $status === 'Transaction saved successfully.';
-    @endphp
     @if ($status !== '' || session()->has('status'))
         <div class="rounded-md bg-emerald-50 border border-emerald-200 px-4 py-3 dark:bg-emerald-900/20 dark:border-emerald-800" data-action-feedback role="status">
             <p class="text-sm font-medium text-emerald-800 dark:text-emerald-300">{{ $status !== '' ? $status : session('status') }}</p>
-            @if ($hasSavedEntry)
+            @if ($savedDate && $savedTransactionId)
                 <button type="button" class="app-link min-h-10 text-sm" wire:click="viewSavedEntry">View saved entry · {{ \Carbon\Carbon::parse($savedDate)->format('j M Y') }}</button>
             @endif
         </div>
@@ -45,7 +42,7 @@
                 <button type="button" class="app-link inline-flex min-h-11 items-center gap-2" data-toggle-filters
                         x-on:click="filtersOpen = !filtersOpen" x-bind:aria-expanded="filtersOpen" aria-controls="ledger-filters">
                     Filters{{ $activeFilters ? ' (' . $activeFilters . ')' : '' }}
-                    <flux:icon.chevron-down class="size-4" x-bind:class="{ 'rotate-180': filtersOpen }" />
+                    <flux:icon.chevron-down class="size-4" />
                 </button>
                 @if ($activeFilters || $search || $scope === 'all')
                     <button type="button" class="app-link min-h-11" wire:click="clearFilters" x-on:click="filtersOpen = false">Clear filters</button>
@@ -118,10 +115,10 @@
                     <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 max-sm:w-full" data-finance="{{ $metric === 'transfers' ? 'savings' : $metric }}">
                         <strong class="finance-ink max-sm:w-full">{{ $label }}</strong>
                         @unless ($period->startOfMonth()->isFuture())
-                            <span class="inline-flex gap-x-1.5 max-sm:w-full max-sm:justify-between">{{ $period->isCurrentMonth() ? 'Actual to date' : 'Month total' }} <b>{{ \App\Support\Money::displayPennies($subtotals['actual'][$metric]) }}</b></span>
+                            <span class="inline-flex gap-x-1.5 max-sm:w-full max-sm:justify-between">{{ $period->isCurrentMonth() ? 'Actual to date' : 'Month total' }} <b data-figure="actual-{{ $metric }}">{{ \App\Support\Money::displayPennies($subtotals['actual'][$metric]) }}</b></span>
                         @endunless
                         @unless ($period->startOfMonth()->endOfMonth()->isPast())
-                            <span class="inline-flex gap-x-1.5 max-sm:w-full max-sm:justify-between">Projected <b>{{ \App\Support\Money::displayPennies($subtotals['projected'][$metric]) }}</b></span>
+                            <span class="inline-flex gap-x-1.5 max-sm:w-full max-sm:justify-between">Projected <b data-figure="projected-{{ $metric }}">{{ \App\Support\Money::displayPennies($subtotals['projected'][$metric]) }}</b></span>
                         @endunless
                     </div>
                 @endforeach
@@ -143,7 +140,7 @@
                 </thead>
                 <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
                     @forelse ($transactions as $transaction)
-                        <tr @if ($hasSavedEntry && $transaction->id === $savedTransactionId && $transaction->date->toDateString() === $savedDate) data-saved-row tabindex="-1" @endif class="hover:bg-zinc-50 dark:hover:bg-zinc-800/50" data-finance="{{ \App\Support\MonthlyFlow::metric($transaction) ?? 'savings' }}">
+                        <tr @if ($entryToReveal && $entryToReveal === [$transaction->id, $transaction->date->toDateString()]) data-saved-row tabindex="-1" @endif class="hover:bg-zinc-50 dark:hover:bg-zinc-800/50" data-finance="{{ \App\Support\MonthlyFlow::metric($transaction) ?? 'savings' }}">
                             <td class="max-w-44 px-3 py-2 text-zinc-700 dark:text-zinc-300">
                                 {{ \Carbon\Carbon::parse($transaction->date)->format('j M Y') }}
                                 @if ($showingRecorded && $transaction->is_recurring)
@@ -202,7 +199,7 @@
         </div>
         <div class="divide-y divide-app-border @min-[55rem]/ledger:hidden">
             @forelse ($transactions as $transaction)
-                <article @if ($hasSavedEntry && $transaction->id === $savedTransactionId && $transaction->date->toDateString() === $savedDate) data-saved-row tabindex="-1" @endif class="p-4 @min-[38rem]/ledger:flex @min-[38rem]/ledger:items-center @min-[38rem]/ledger:gap-6">
+                <article @if ($entryToReveal && $entryToReveal === [$transaction->id, $transaction->date->toDateString()]) data-saved-row tabindex="-1" @endif class="p-4 @min-[38rem]/ledger:flex @min-[38rem]/ledger:items-center @min-[38rem]/ledger:gap-6">
                     <div class="flex min-w-0 flex-1 items-start justify-between gap-3">
                         <div class="min-w-0">
                             <p class="break-words text-sm font-semibold">{{ $transaction->description ?: ($transaction->category?->name ?? 'Transaction') }}</p>

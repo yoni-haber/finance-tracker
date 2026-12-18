@@ -38,8 +38,144 @@ html {
     font-variant-numeric: tabular-nums;
 }
 
+[role="progressbar"] > div {
+    transform-origin: left;
+    scale: var(--progress) 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
+
+    [data-flux-modal] > dialog,
+    [data-flux-modal] > dialog[open],
+    [data-flux-modal] [data-flux-modal-content] {
+        transition-property: opacity, display, overlay;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    :root {
+        --app-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    :is(.app-button-primary, .app-button-secondary, .app-row-action, button.app-link, [data-flux-button]) {
+        transition: background-color 150ms, border-color 150ms, box-shadow 180ms,
+            translate 180ms var(--app-ease-out), scale 180ms var(--app-ease-out);
+    }
+
+    @media (hover: hover) {
+        :is(.app-button-primary, .app-button-secondary, [data-flux-button]:not([data-flux-button-square])):hover:not(:disabled, :active) {
+            translate: 0 -2px;
+            box-shadow: 0 4px 9px -3px color-mix(in srgb, var(--color-app-ink) 24%, transparent);
+        }
+
+        .app-row-action:hover:not(:disabled) {
+            background-color: color-mix(in srgb, currentColor 10%, transparent);
+        }
+
+        button.app-link:hover:not(:disabled, :active) {
+            translate: 0 -1px;
+        }
+    }
+
+    :is(.app-button-primary, .app-button-secondary, .app-row-action, button.app-link, [data-flux-button]):active:not(:disabled) {
+        scale: 0.96;
+        translate: 0 1px;
+        transition-duration: 80ms;
+    }
+
+    [data-flux-modal] > dialog[open] {
+        transition: opacity 160ms, transform 220ms var(--app-ease-out), display 220ms allow-discrete, overlay 220ms allow-discrete;
+    }
+
+    :is([data-payment-menu], [data-toggle-filters], summary) > svg {
+        transition: rotate 180ms var(--app-ease-out);
+    }
+
+    [role="progressbar"] > div {
+        transition: scale 320ms var(--app-ease-out), background-color 180ms;
+        @starting-style { scale: 0 1; }
+    }
+
+    .app-link[aria-pressed="true"] > svg {
+        animation: confirm-choice 200ms var(--app-ease-out);
+    }
+
+    @media (width < 40rem) {
+        #ledger-filters { animation: feedback-in 180ms var(--app-ease-out); }
+    }
+
+    [data-action-feedback] {
+        animation: feedback-in 200ms var(--app-ease-out);
+    }
+
+    details[open] > :not(summary), ui-menu[popover]:popover-open, tr[x-show="expanded"] {
+        animation: reveal-content 150ms ease-out;
+    }
+
+    .figure-roll [data-previous] {
+        animation: roll-digit 340ms cubic-bezier(0.22, 0.8, 0.25, 1) backwards;
+    }
+
+    [data-saved-row]:focus {
+        animation: highlight-entry 700ms ease-out;
+    }
+}
+
+.figure-roll {
+    display: inline-block;
+    vertical-align: bottom;
+    position: relative;
+    overflow: clip;
+    font-variant-numeric: tabular-nums;
+}
+
+.figure-roll > :first-child { opacity: 0; }
+
+.figure-roll > [aria-hidden] {
+    display: flex;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    user-select: none;
+}
+
+.figure-roll [data-current] {
+    position: relative;
+    flex: none;
+}
+
+.figure-roll [data-current]::after { content: attr(data-current); }
+
+.figure-roll [data-previous]::before {
+    content: attr(data-previous);
+    position: absolute;
+    inset: 0;
+    translate: 0 calc(-1 * var(--offset));
+}
+
+@keyframes roll-digit {
+    from { translate: 0 var(--offset); }
+}
+
+@keyframes confirm-choice {
+    from { opacity: 0.3; scale: 0.55; }
+}
+
+:is([data-payment-menu], [data-toggle-filters])[aria-expanded="true"] > svg {
+    rotate: 180deg;
+}
+
+@keyframes feedback-in {
+    from { opacity: 0.4; translate: 0 -0.25rem; }
+}
+
+@keyframes reveal-content {
+    from { opacity: 0.4; }
+}
+
+@keyframes highlight-entry {
+    from { background-color: color-mix(in srgb, var(--color-finance-positive) 18%, transparent); }
 }
 
 [data-flux-modal] > dialog:not([data-flux-flyout]):not([data-flux-modal-overflow]) {

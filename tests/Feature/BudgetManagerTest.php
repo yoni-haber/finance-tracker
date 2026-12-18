@@ -515,7 +515,8 @@ final class BudgetManagerTest extends TestCase
             ->assertSee('£89.30 over limit')
             ->assertSee('70% used')
             ->assertSeeHtml('aria-label="Food budget used"')
-            ->assertSeeHtml('width: 70%');
+            ->assertSeeHtml('aria-valuenow="70"')
+            ->assertSeeHtml('--progress: 70%');
 
         Livewire::actingAs($user)->test(Dashboard::class)
             ->assertViewHas('budgetSummaries', fn ($summaries): bool => $summaries->sole() === $expected);

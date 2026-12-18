@@ -29,7 +29,7 @@
             @endphp
             <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
                 <div class="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
-                    <strong class="finance-ink text-3xl leading-tight tracking-tight">{{ Money::displayPennies(abs($savings)) }}</strong>
+                    <strong data-figure="savings" class="finance-ink text-3xl leading-tight tracking-tight">{{ Money::displayPennies(abs($savings)) }}</strong>
                     {{ $result }}
                 </div>
                 @if ($previous)
@@ -37,7 +37,7 @@
                         $savingChange = $savings - $previous['savings'];
                     @endphp
                     <div class="finance-context text-sm">
-                        <strong @class(['mr-1 text-base', 'text-finance-positive' => $savingChange > 0, 'text-finance-negative' => $savingChange < 0])>{{ Money::displayPennies($savingChange, true) }}</strong>
+                        <strong data-figure="savings-change" @class(['mr-1 text-base', 'text-finance-positive' => $savingChange > 0, 'text-finance-negative' => $savingChange < 0])>{{ Money::displayPennies($savingChange, true) }}</strong>
                         @if (($previous['savings'] < 0) !== ($savings < 0))
                             compared with {{ $previous['savings'] < 0 ? 'a shortfall' : 'savings' }} of {{ Money::displayPennies(abs($previous['savings'])) }} in {{ $previousLabel }}
                         @else
