@@ -5,6 +5,8 @@
         <button type="button" wire:click="markDone({{ $payment->id }}, '{{ $due->toDateString() }}')" wire:loading.attr="disabled" class="app-button-primary px-3 text-xs">
             Mark done <span class="sr-only">{{ $payment->name }} due {{ $due->format('j M Y') }}</span>
         </button>
+    @else
+        <span class="app-muted text-xs">Later date</span>
     @endif
     <flux:dropdown position="bottom" align="end">
         <button type="button" data-payment-menu class="app-link inline-flex min-h-11 items-center gap-1">

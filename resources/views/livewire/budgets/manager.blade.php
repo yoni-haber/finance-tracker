@@ -230,7 +230,7 @@
                     @if ($showProjected)
                         <x-budget-forecast :summary="$summary" />
                     @endif
-                    <div class="mt-3 flex gap-4 text-sm"><button type="button" wire:click="edit({{ $budget->id }})" aria-label="Edit {{ $budget->category->name }} budget" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center">Edit</button><button type="button" wire:click="confirmDelete({{ $budget->id }})" aria-label="Delete {{ $budget->category->name }} budget" class="inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-rose-700 dark:text-rose-400">Delete</button></div>
+                    <div class="mt-3 flex gap-4 text-sm"><button type="button" wire:click="edit({{ $budget->id }})" aria-label="Edit {{ $budget->category->name }} budget" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center">Edit</button><button type="button" wire:click="confirmDelete({{ $budget->id }})" aria-label="Delete {{ $budget->category->name }} budget" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-rose-700 dark:text-rose-400">Delete</button></div>
                 </article>
             @empty
                 <p class="app-empty m-4">{{ $filterCategory ? 'No budget for this category in ' . $periodLabel . '.' : 'No budgets for this month. Add a budget or copy one from last month to get started.' }}</p>

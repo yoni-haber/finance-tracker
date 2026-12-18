@@ -1,5 +1,5 @@
 <div class="space-y-5 sm:space-y-7">
-    <x-page-header title="Upcoming Payments" description="Mark done updates the reminder. To add an expense too, choose Record transaction from More.">
+    <x-page-header title="Upcoming Payments" description="Mark done updates the reminder. To add an expense too, choose More → Record transaction on the next due payment.">
         <x-create-action label="Add payment" wire:click="openCreate">
             <span>+ Add<span class="@max-[24rem]/page-header:sr-only"> payment</span></span>
         </x-create-action>
@@ -7,14 +7,22 @@
 
     @if ($status !== '' || session()->has('status'))
         <div class="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-800 dark:bg-emerald-900/20" data-action-feedback role="status">
-            <div class="flex flex-wrap items-center gap-3 text-sm font-medium text-emerald-800 dark:text-emerald-300"><span>{{ $status !== '' ? $status : session('status') }}</span>@if ($status !== '' && $statusUndoId !== null)<button type="button" wire:click="undo({{ $statusUndoId }})" class="app-link underline">Undo</button>@endif</div>
+            <p class="text-sm font-medium text-emerald-800 dark:text-emerald-300">{{ $status !== '' ? $status : session('status') }}</p>
         </div>
+    @elseif ($notice !== '')
+        <p class="app-card px-4 py-3 text-sm break-words" role="status" data-action-feedback>{{ $notice }}</p>
     @endif
 
     <section class="app-card overflow-hidden" aria-labelledby="planned-payments-heading">
         <div class="finance-panel border-b border-app-border px-4 py-3 sm:px-5" data-finance="spending">
             <h2 id="planned-payments-heading" class="text-base font-semibold">Your payment plans</h2>
             <p class="mt-0.5 text-xs app-muted">Every due date in the next 12 months, plus the next date for overdue and later plans.</p>
+            @if ($undoPayment)
+                <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3 border-t border-app-border text-sm">
+                    <span class="min-w-0 break-words">{{ $undoPayment['name'] }} · {{ \Carbon\CarbonImmutable::parse($undoPayment['due'])->format('j M Y') }} · Marked done</span>
+                    <button type="button" wire:click="undo({{ $undoPayment['id'] }})" wire:loading.attr="disabled" class="app-link min-h-11 underline">Undo<span class="sr-only"> completion of {{ $undoPayment['name'] }}</span></button>
+                </div>
+            @endif
         </div>
         @if ($payments->isEmpty())
             <div class="p-5 sm:p-8">

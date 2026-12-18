@@ -94,15 +94,21 @@ Opening a different edit form clears validation left over from the previous form
 Transaction confirmations survive the dialog closing. Changing the search,
 filters, month or page clears the confirmation and its saved-entry link.
 **View saved entry** dismisses the banner and focuses the matching row by ID
-and date. On Upcoming Payments, starting another action clears the previous
-message and its Undo link.
+and date. If showing that entry changes the view, **Back to previous results**
+restores the filters, period, search and pagination and focuses the result count.
+On Upcoming Payments, opening a form clears the confirmation. The last dated
+**Mark done** action stays reversible until a new change is saved or the page
+is left. Undo checks the last completed date under a row lock in case another
+tab has already changed the schedule.
 
-Standard Flux dialogs retain their initial layout height until closed. Dynamic
-fields, validation and added rows scroll inside that height; reopening measures
-the content afresh. Width follows the viewport and the dialog's existing maximum
-width, while height is capped to the viewport. Stable scrollbar gutters prevent
-the page and dialog content from shifting horizontally. These shared behaviours
-cover finance, statement and settings dialogs in both themes.
+Flux dialogs grow with dynamic fields, validation and added rows until they
+reach the viewport limit. Longer forms scroll inside the dialog with a sticky
+action row. Stable scrollbar gutters prevent horizontal shifts in both themes.
+
+For changing totals, `data-figure` identifies the same value across Livewire
+renders. Use `data-figure-value` for the signed amount when a label supplies the
+sign, as with a shortfall. With reduced motion enabled, updated totals appear
+immediately and controls retain their colour feedback.
 
 Run `make browser` after installing Node dependencies, building assets and
 starting MySQL. The runner installs Chromium, then exercises

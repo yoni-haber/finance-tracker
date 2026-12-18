@@ -25,9 +25,10 @@ document.addEventListener('close', event => {
 
 document.addEventListener('livewire:navigating', () => { reportOrigin = null; });
 
-function revealRow(selector) {
+function revealRow(selector, fallback) {
     requestAnimationFrame(() => {
-        const target = [...document.querySelectorAll(selector)].find(node => node.getClientRects().length);
+        const target = [...document.querySelectorAll(selector)].find(node => node.getClientRects().length)
+            ?? (fallback && document.querySelector(fallback));
         if (!target) return;
         target.focus({ preventScroll: true });
         target.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -35,7 +36,8 @@ function revealRow(selector) {
 }
 
 window.addEventListener('reveal-saved-entry', () => revealRow('[data-saved-row]'));
-window.addEventListener('review-matches', () => revealRow('[data-unresolved-match]'));
+window.addEventListener('ledger-results-restored', () => revealRow('[data-results-count]'));
+window.addEventListener('review-matches', () => revealRow('[data-unresolved-match]', '[data-import-row]'));
 
 // Native tab navigation doesn't account for sticky panels laid over focused rows.
 document.addEventListener('focusin', event => {

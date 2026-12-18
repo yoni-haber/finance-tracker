@@ -58,7 +58,7 @@
 
     <section class="app-card min-w-0 p-4 sm:p-6" aria-labelledby="cash-flow-heading">
         <div class="flex flex-wrap items-start justify-between gap-4">
-            <div><h2 id="cash-flow-heading" class="text-lg font-semibold">Cash flow over time</h2><p class="mt-1 text-sm app-muted">Savings equal income minus spending and investments.</p></div>
+            <div><h2 id="cash-flow-heading" class="text-lg font-semibold">Cash flow over time</h2><p class="mt-1 text-pretty text-sm app-muted">Savings are what’s left after spending and investing.</p></div>
         </div>
         @if ($insights['income'] !== 0 || $insights['spending'] !== 0 || $insights['invested'] !== 0 || $insights['savings'] !== 0)
             <p class="mt-1 text-sm app-muted">Select a chart point or a figure in the table to see its transactions.</p>
@@ -66,8 +66,8 @@
         @else
             <div class="app-empty mt-6">No transactions in this range. <a href="{{ route('transactions') }}" class="app-link">Add a transaction</a> to start your reports.</div>
         @endif
-        <details wire:ignore.self id="cash-flow-data" class="mt-4 text-sm">
-            <summary class="cursor-pointer font-medium">View monthly cash flow data</summary>
+        <details wire:ignore.self id="cash-flow-data" class="mt-1 text-sm">
+            <summary class="app-link min-h-11 cursor-pointer py-3">View monthly cash flow data</summary>
             <div class="mt-2 overflow-x-auto">
                 <table class="app-chart-data-table divide-y divide-app-border">
                     <thead>
@@ -103,7 +103,7 @@
         @include('livewire.reports.averages')
     </section>
 
-    <div class="grid gap-5 xl:grid-cols-2">
+    <div class="grid gap-5 xl:grid-cols-2 has-[details[open]]:items-start has-[[aria-expanded=true]]:items-start">
         @include('livewire.reports.category-changes')
 
         <section class="app-card min-w-0 p-4 sm:p-6" aria-labelledby="budgets-heading">
@@ -111,11 +111,11 @@
             <p class="mt-1 text-sm app-muted">{{ match ($transactionMode) {
                 'actual' => 'Spending in budgeted categories through today.',
                 'recorded' => 'Saved entries in budgeted categories for the selected months.',
-                default => $past ? 'Spending in budgeted categories includes recurring transactions.' : 'Spending in budgeted categories includes the projection for ' . $reportPeriod->label() . '.',
+                default => $past ? 'Spending in budgeted categories includes recurring transactions.' : 'Budgeted spending includes the forecast for ' . str_replace(' ', "\u{00A0}", $reportPeriod->label()) . '.',
             } }}</p>
             @if ($budgetData['hasBudgets'])
                 <div class="relative mt-5 h-64 sm:h-88"><div class="absolute inset-0"><canvas id="budgetPerformanceChart" wire:ignore data-chart-data='@json($budgetData)' role="img" aria-label="Monthly planned budget and spending chart" aria-describedby="budget-data"></canvas></div></div>
-                <details wire:ignore.self id="budget-data" class="mt-4 text-sm"><summary class="cursor-pointer font-medium">View monthly budget data</summary><div class="mt-2 overflow-x-auto"><table class="app-chart-data-table divide-y divide-app-border"><thead><tr><th class="py-2 text-left">Month</th><th class="py-2 text-right">Planned</th><th class="py-2 text-right">Spending</th></tr></thead><tbody class="divide-y divide-app-border">@foreach ($budgetData['labels'] as $index => $label)<tr><td class="py-2">{{ $label }}</td><td class="py-2 text-right tabular-nums">{{ \App\Support\Money::format($budgetData['planned'][$index]) }}</td><td class="py-2 text-right tabular-nums">{{ \App\Support\Money::format($budgetData['spent'][$index]) }}</td></tr>@endforeach</tbody></table></div></details>
+                <details wire:ignore.self id="budget-data" class="mt-1 text-sm"><summary class="app-link min-h-11 cursor-pointer py-3">View monthly budget data</summary><div class="mt-2 overflow-x-auto"><table class="app-chart-data-table divide-y divide-app-border"><thead><tr><th class="py-2 text-left">Month</th><th class="py-2 text-right">Planned</th><th class="py-2 text-right">Spending</th></tr></thead><tbody class="divide-y divide-app-border">@foreach ($budgetData['labels'] as $index => $label)<tr><td class="py-2">{{ $label }}</td><td class="py-2 text-right tabular-nums">{{ \App\Support\Money::format($budgetData['planned'][$index]) }}</td><td class="py-2 text-right tabular-nums">{{ \App\Support\Money::format($budgetData['spent'][$index]) }}</td></tr>@endforeach</tbody></table></div></details>
             @else
                 <div class="app-empty mt-4">No spending budgets in this range. <a href="{{ route('budgets') }}" class="app-link">Set a budget</a> to compare plans with spending.</div>
             @endif
@@ -158,7 +158,7 @@
                     </article>
                 @endforeach
             </div>
-            <details wire:ignore.self id="net-worth-data" class="mt-6 text-sm"><summary class="cursor-pointer font-medium">View net worth data</summary><div class="mt-2 overflow-x-auto"><table class="app-chart-data-table divide-y divide-app-border"><thead><tr><th class="py-2 text-left">Date</th><th class="py-2 text-right">Assets</th><th class="py-2 text-right">Liabilities</th><th class="py-2 text-right">Net worth</th></tr></thead><tbody class="divide-y divide-app-border">@foreach ($netWorthChartData['labels'] as $index => $label)<tr><td class="py-2">{{ $label }}</td><td class="py-2 text-right tabular-nums">{{ \App\Support\Money::format($netWorthChartData['assets'][$index]) }}</td><td class="py-2 text-right tabular-nums">{{ \App\Support\Money::format($netWorthChartData['liabilities'][$index]) }}</td><td class="py-2 text-right tabular-nums">{{ $netWorthChartData['netWorth'][$index] < 0 ? '−' : '' }}{{ \App\Support\Money::format(abs($netWorthChartData['netWorth'][$index])) }}</td></tr>@endforeach</tbody></table></div></details>
+            <details wire:ignore.self id="net-worth-data" class="mt-1 text-sm"><summary class="app-link min-h-11 cursor-pointer py-3">View net worth data</summary><div class="mt-2 overflow-x-auto"><table class="app-chart-data-table divide-y divide-app-border"><thead><tr><th class="py-2 text-left">Date</th><th class="py-2 text-right">Assets</th><th class="py-2 text-right">Liabilities</th><th class="py-2 text-right">Net worth</th></tr></thead><tbody class="divide-y divide-app-border">@foreach ($netWorthChartData['labels'] as $index => $label)<tr><td class="py-2">{{ $label }}</td><td class="py-2 text-right tabular-nums">{{ \App\Support\Money::format($netWorthChartData['assets'][$index]) }}</td><td class="py-2 text-right tabular-nums">{{ \App\Support\Money::format($netWorthChartData['liabilities'][$index]) }}</td><td class="py-2 text-right tabular-nums">{{ $netWorthChartData['netWorth'][$index] < 0 ? '−' : '' }}{{ \App\Support\Money::format(abs($netWorthChartData['netWorth'][$index])) }}</td></tr>@endforeach</tbody></table></div></details>
         @else
             <div class="app-empty mt-6">No snapshots in this range. <a href="{{ route('net-worth') }}" class="app-link">Add a snapshot</a> to start tracking.</div>
         @endif

@@ -2,6 +2,13 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const amount = text => text.match(/^[+−-]?(?:£-?)?\d[\d,]*(?:\.\d+)?%?/)?.[0];
 const numeric = text => Number(text.replace('−', '-').replace(/[£,%]/g, ''));
 
+function readFigure(figure) {
+    const text = amount(figure.textContent.trim());
+    if (!text) return null;
+    // Shortfalls can show an absolute amount next to a label. Compare signed balances.
+    return { text, value: Number(figure.dataset.figureValue ?? numeric(text)) };
+}
+
 function finishRoll(reel) {
     const parent = reel.parentElement;
     if (!parent) return;
@@ -11,14 +18,13 @@ function finishRoll(reel) {
 
 // Only the decoration rolls. The real text stays selectable and exposes the
 // final value to screen readers throughout the transition.
-function roll({ node, previous, next }) {
+function roll({ node, previous, next, direction }) {
     const oldDigits = previous.replace(/\D/g, '');
     const newDigits = next.replace(/\D/g, '');
     // A sign change or a drop from £500.00 to £0.00 can leave every
     // remaining digit identical. Roll them together in that case.
     const rollAll = oldDigits.endsWith(newDigits);
     let index = oldDigits.length - newDigits.length;
-    const direction = numeric(next) > numeric(previous) ? 1 : -1;
     const reel = document.createElement('span');
     reel.className = 'figure-roll';
     const value = document.createElement('span');
@@ -54,7 +60,7 @@ export function installFigureMotion(Livewire) {
         if (reducedMotion.matches) return;
         const values = new Map();
         for (const figure of el.querySelectorAll('[data-figure]')) {
-            values.set(figure.dataset.figure, amount(figure.textContent.trim()));
+            values.set(figure.dataset.figure, readFigure(figure));
         }
         snapshots.set(el, values);
     });
@@ -69,12 +75,18 @@ export function installFigureMotion(Livewire) {
         const range = document.createRange();
         for (const figure of el.querySelectorAll('[data-figure]')) {
             const previous = values.get(figure.dataset.figure);
-            const next = amount(figure.textContent.trim());
-            if (!previous || !next || previous === next || figure.childElementCount) continue;
-            const node = [...figure.childNodes].find(child => child.nodeType === Node.TEXT_NODE && child.data.includes(next));
+            const next = readFigure(figure);
+            if (!previous || !next || previous.value === next.value || figure.childElementCount) continue;
+            const node = [...figure.childNodes].find(child => child.nodeType === Node.TEXT_NODE && child.data.includes(next.text));
             if (!node) continue;
             range.selectNodeContents(node);
-            if (range.getClientRects().length === 1) changes.push({ node, previous, next });
+            if (range.getClientRects().length !== 1) continue;
+            changes.push({
+                node,
+                previous: previous.text,
+                next: next.text,
+                direction: next.value > previous.value ? 1 : -1,
+            });
         }
         for (const reel of changes.map(roll)) {
             const animations = reel.getAnimations({ subtree: true });

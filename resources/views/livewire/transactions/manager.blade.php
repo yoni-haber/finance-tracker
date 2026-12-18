@@ -9,6 +9,11 @@
                 <button type="button" class="app-link min-h-10 text-sm" wire:click="viewSavedEntry">View saved entry · {{ \Carbon\Carbon::parse($savedDate)->format('j M Y') }}</button>
             @endif
         </div>
+    @elseif ($previousView)
+        <button type="button" class="app-link inline-flex min-h-11 items-center gap-1 text-sm" wire:click="returnToResults">
+            <flux:icon.arrow-left class="size-4" aria-hidden="true" />
+            Back to previous results
+        </button>
     @endif
 
     {{-- Main ledger card --}}
@@ -92,7 +97,7 @@
             $searchRange = $monthSearch ? $periodLabel . ', including scheduled entries' : 'All history through today · ' . today()->format('j M Y');
         @endphp
         <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-app-border px-4 py-2 text-xs app-muted sm:px-5">
-            <p role="status">
+            <p role="status" tabindex="-1" data-results-count>
                 @if ($searching)
                     {{ $count }} {{ \Illuminate\Support\Str::plural('result', $count) }} · {{ $searchRange }}
                 @elseif ($showingRecorded)
@@ -148,7 +153,7 @@
                                 @elseif ($transaction->getAttribute('projected'))
                                     <span class="block text-xs app-muted">{{ $transaction->date->isAfter(today()) ? 'Scheduled occurrence' : 'Recurring occurrence' }}</span>
                                 @else
-                                    <span class="block text-xs app-muted">{{ $transaction->date->isAfter(today()) ? 'Upcoming' : 'Recorded' }}</span>
+                                    <span class="block text-xs app-muted">{{ $transaction->date->isAfter(today()) ? 'Upcoming · One-off' : 'Recorded' }}</span>
                                 @endif
                             </td>
                             <td class="max-w-40 [overflow-wrap:anywhere] px-3 py-2 text-zinc-700 dark:text-zinc-300">{{ $transaction->category?->name ?? 'Uncategorised' }}</td>
@@ -199,33 +204,46 @@
         </div>
         <div class="divide-y divide-app-border @min-[55rem]/ledger:hidden">
             @forelse ($transactions as $transaction)
-                <article @if ($entryToReveal && $entryToReveal === [$transaction->id, $transaction->date->toDateString()]) data-saved-row tabindex="-1" @endif class="p-4 @min-[38rem]/ledger:flex @min-[38rem]/ledger:items-center @min-[38rem]/ledger:gap-6">
-                    <div class="flex min-w-0 flex-1 items-start justify-between gap-3">
-                        <div class="min-w-0">
-                            <p class="break-words text-sm font-semibold">{{ $transaction->description ?: ($transaction->category?->name ?? 'Transaction') }}</p>
-                            <p class="mt-1 break-words text-xs app-muted">{{ \Carbon\Carbon::parse($transaction->date)->format('j M Y') }} · {{ $transaction->category?->name ?? 'Uncategorised' }}</p>
-                            @if ($transaction->getAttribute('projected'))
-                                <span class="app-badge mt-2 bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
-                                    {{ $transaction->date->isAfter(today()) ? 'Scheduled' : 'Recurring' }}<span class="max-[23rem]:sr-only"> occurrence</span> · {{ ucfirst($transaction->frequency) }}
-                                </span>
-                            @elseif ($transaction->is_recurring)
-                                <span class="app-badge mt-2 max-[23rem]:rounded-lg bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">Recorded · Recurring {{ $transaction->frequency }}</span>
-                            @else
-                                <span class="app-badge mt-2 max-[23rem]:rounded-lg bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">{{ $transaction->date->isAfter(today()) ? 'Upcoming' : 'Recorded' }}</span>
-                            @endif
+                @php
+                    $day = $transaction->date->toDateString();
+                    $series = $showingRecorded && $transaction->is_recurring;
+                    $occurrence = $transaction->is_recurring && !$series;
+                    $name = $transaction->description ?: ($transaction->category?->name ?? 'Transaction');
+                    $entry = $transaction->id . ", '" . $day . "'";
+                @endphp
+                <article @if ($entryToReveal === [$transaction->id, $day]) data-saved-row tabindex="-1" @endif
+                         wire:key="mobile-entry-{{ $transaction->id }}-{{ $day }}"
+                         class="flex items-center gap-1 py-3 pl-4 pr-2">
+                    <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-baseline justify-between gap-x-2 text-sm font-semibold">
+                            <p class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ $name }}</p>
+                            <span class="finance-ink whitespace-nowrap tabular-nums" data-finance="{{ \App\Support\MonthlyFlow::metric($transaction) ?? 'savings' }}">{{ $transaction->type === \App\Models\Transaction::TYPE_INCOME ? '+' : '−' }}{{ \App\Support\Money::format($transaction->amount) }}</span>
                         </div>
-                        <span class="finance-ink shrink-0 text-sm font-semibold tabular-nums" data-finance="{{ \App\Support\MonthlyFlow::metric($transaction) ?? 'savings' }}">{{ $transaction->type === \App\Models\Transaction::TYPE_INCOME ? '+' : '−' }}{{ \App\Support\Money::format($transaction->amount) }}</span>
-                    </div>
-                    <div class="mt-2 flex gap-5 border-t border-app-border pt-1 text-sm @min-[38rem]/ledger:mt-0 @min-[38rem]/ledger:w-64 @min-[38rem]/ledger:shrink-0 @min-[38rem]/ledger:justify-end @min-[38rem]/ledger:border-0 @min-[38rem]/ledger:pt-0">
-                        <button type="button" @if ($transaction->is_recurring && !$showingRecorded) wire:click="edit({{ $transaction->id }}, '{{ $transaction->date->toDateString() }}')" @else wire:click="edit({{ $transaction->id }})" @endif class="app-link inline-flex min-h-11 min-w-11 items-center @min-[38rem]/ledger:w-28 @min-[38rem]/ledger:justify-end">{{ $showingRecorded && $transaction->is_recurring ? 'Edit series' : 'Edit' }}@if (!$showingRecorded && $transaction->is_recurring)<span class="max-[23rem]:sr-only">&nbsp;occurrence</span>@endif<span class="sr-only"> {{ $transaction->description }} on {{ $transaction->date->format('j M Y') }}</span></button>
-                        <button type="button"
-                            @if ($showingRecorded && $transaction->is_recurring)
-                                wire:click="confirmDelete({{ $transaction->id }})"
+                        <p class="mt-1 break-words text-xs app-muted">{{ $transaction->date->format('j M Y') }} · {{ $transaction->category?->name ?? 'Uncategorised' }}</p>
+                        <p class="mt-0.5 text-xs font-medium app-muted">
+                            @if ($series)
+                                Recurring series · {{ ucfirst($transaction->frequency) }}
+                            @elseif ($occurrence)
+                                {{ $transaction->date->isAfter(today()) ? 'Scheduled occurrence' : 'Recurring occurrence' }} · {{ ucfirst($transaction->frequency) }}
                             @else
-                                wire:click="confirmDelete({{ $transaction->id }}, '{{ \Carbon\Carbon::parse($transaction->date)->toDateString() }}')"
+                                {{ $transaction->date->isAfter(today()) ? 'Upcoming · One-off' : 'Recorded' }}
                             @endif
-                            class="inline-flex min-h-11 items-center font-medium text-rose-700 dark:text-rose-400 @min-[38rem]/ledger:w-32 @min-[38rem]/ledger:justify-end">{{ $showingRecorded && $transaction->is_recurring ? 'Delete series' : 'Delete' }}@if (!$showingRecorded && $transaction->is_recurring)<span class="max-[23rem]:sr-only">&nbsp;occurrence</span>@endif<span class="sr-only"> {{ $transaction->description }} on {{ $transaction->date->format('j M Y') }}</span></button>
+                        </p>
                     </div>
+                    <flux:dropdown position="bottom" align="end">
+                        <button type="button" data-ledger-menu class="app-link inline-flex size-11 items-center justify-center rounded-lg"
+                                aria-label="More actions for {{ $name }} on {{ $transaction->date->format('j M Y') }}">
+                            <flux:icon.ellipsis-horizontal class="size-5" />
+                        </button>
+                        <flux:menu>
+                            <flux:menu.item wire:click="edit({{ $occurrence ? $entry : $transaction->id }})">
+                                {{ $series ? 'Edit series' : ($occurrence ? 'Edit occurrence' : 'Edit') }}
+                            </flux:menu.item>
+                            <flux:menu.item wire:click="confirmDelete({{ $series ? $transaction->id : $entry }})" variant="danger">
+                                {{ $series ? 'Delete series' : ($occurrence ? 'Delete occurrence' : 'Delete') }}
+                            </flux:menu.item>
+                        </flux:menu>
+                    </flux:dropdown>
                 </article>
             @empty
                 <p class="app-empty m-4">{{ $searching ? 'No transactions match your search.' : ($showingRecorded ? 'No recorded transactions match these filters across all dates.' : ($filterParentCategory || $filterSubCategory || $filterType ? 'No transactions match these filters for this month.' : 'No transactions for this month yet. Add one to start your ledger.')) }}</p>
@@ -249,7 +267,7 @@
         <div class="space-y-5">
             <div>
                 <flux:heading size="lg" level="2" tabindex="-1" autofocus data-transaction-heading class="focus:outline-none">{{ $transactionId ? ($seriesStart ? ($editScope === 'only' ? 'Edit occurrence' : 'Edit recurring series') : 'Edit transaction') : 'New transaction' }}</flux:heading>
-                <p class="mt-1 text-sm app-muted">{{ $occurrenceDate ? 'Selected payment · ' . \Carbon\Carbon::parse($occurrenceDate)->format('j M Y') : ($transactionId ? 'Review the details below before saving your changes.' : 'Check the date if this entry belongs in another month.') }}</p>
+                <p class="mt-1 text-sm app-muted">{{ $occurrenceDate ? 'Selected payment · ' . \Carbon\Carbon::parse($occurrenceDate)->format('j M Y') : ($transactionId ? 'Review the details below before saving your changes.' : 'One-off transactions count towards actuals from their transaction date.') }}</p>
             </div>
             @if ($occurrenceDate)
                 <div>
@@ -260,7 +278,7 @@
                         <option value="series">Entire series</option>
                     </select>
                     @if ($editScope === 'only')
-                        <p class="mt-2 text-sm app-muted">This payment becomes a separate entry. Other dates stay unchanged.</p>
+                        <p class="mt-2 text-sm app-muted">This payment becomes a separate entry. Future edits to the series won’t change it.</p>
                     @elseif ($editScope === 'future')
                         <p class="mt-2 text-sm app-muted">Earlier payments stay unchanged. The new schedule starts on the date below.</p>
                     @endif

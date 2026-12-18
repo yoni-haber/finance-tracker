@@ -203,7 +203,7 @@
     @if ($lastCommittedImport)
         <div class="app-card finance-panel flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5" data-finance="income">
             <div><h2 class="font-semibold">Last imported statement</h2><p class="mt-1 text-sm app-muted">{{ $lastCommittedImport->original_filename }} · Imported {{ $lastCommittedImport->updated_at?->format('j M Y') }}</p></div>
-            <a class="app-link text-sm" href="{{ route('transactions', ['scope' => 'all', 'import' => $lastCommittedImport->id]) }}" wire:navigate>Review imported transactions ↗</a>
+            <a class="app-link inline-flex min-h-11 items-center text-sm" href="{{ route('transactions', ['scope' => 'all', 'import' => $lastCommittedImport->id]) }}" wire:navigate>Review imported transactions ↗</a>
         </div>
     @endif
 

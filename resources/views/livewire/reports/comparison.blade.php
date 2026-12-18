@@ -53,5 +53,8 @@
                 </tbody>
             </table>
         </div>
+        @if (isset($previous['rate'], $current['rate']))
+            <p class="mt-2 text-xs app-muted">Savings rate changes are in percentage points (pp).</p>
+        @endif
     </section>
 @endif

@@ -43,6 +43,17 @@ html {
     scale: var(--progress) 1;
 }
 
+@media (hover: hover) {
+    .app-row-action:hover:not(:disabled) {
+        background-color: color-mix(in srgb, currentColor 10%, transparent);
+    }
+}
+
+:is(.app-row-action, button.app-link):active:not(:disabled) {
+    background-color: color-mix(in srgb, currentColor 16%, transparent);
+    border-radius: 0.375rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
 
@@ -67,10 +78,6 @@ html {
         :is(.app-button-primary, .app-button-secondary, [data-flux-button]:not([data-flux-button-square])):hover:not(:disabled, :active) {
             translate: 0 -2px;
             box-shadow: 0 4px 9px -3px color-mix(in srgb, var(--color-app-ink) 24%, transparent);
-        }
-
-        .app-row-action:hover:not(:disabled) {
-            background-color: color-mix(in srgb, currentColor 10%, transparent);
         }
 
         button.app-link:hover:not(:disabled, :active) {
@@ -604,21 +611,21 @@ select:focus[data-flux-control] {
     }
 }
 
+[data-flux-modal] > dialog:has(.app-form-actions) {
+    scroll-padding-bottom: 5rem;
+}
+
+dialog .app-form-actions {
+    position: sticky;
+    bottom: -1.5rem;
+    z-index: 2;
+    background: var(--color-app-surface);
+    margin-inline: -1.5rem;
+    padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+    gap: 0.5rem;
+}
+
 @media (max-width: 40rem), (max-height: 45rem) {
-    [data-flux-modal] > dialog:has(.app-form-actions) {
-        scroll-padding-bottom: 5rem;
-    }
-
-    dialog .app-form-actions {
-        position: sticky;
-        bottom: -1.5rem;
-        z-index: 2;
-        background: var(--color-app-surface);
-        margin-inline: -1.5rem;
-        padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
-        gap: 0.5rem;
-    }
-
     dialog .app-form-actions button {
         padding-inline: 0.75rem;
     }

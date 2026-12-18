@@ -29,7 +29,7 @@
             @endphp
             <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
                 <div class="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
-                    <strong data-figure="savings" class="finance-ink text-3xl leading-tight tracking-tight">{{ Money::displayPennies(abs($savings)) }}</strong>
+                    <strong data-figure="savings" data-figure-value="{{ $savings }}" class="finance-ink text-3xl leading-tight tracking-tight">{{ Money::displayPennies(abs($savings)) }}</strong>
                     {{ $result }}
                 </div>
                 @if ($previous)

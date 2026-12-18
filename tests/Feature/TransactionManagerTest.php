@@ -200,7 +200,7 @@ final class TransactionManagerTest extends TestCase
             ->set('search', 'Coffee')
             ->assertSet('status', '')
             ->assertSet('savedDate', null)
-            ->assertSet('savedTransactionId', null)
+            ->assertSet('savedTransactionId', null)->assertSet('previousView', [])
             ->assertDontSee('View saved entry')
             ->set('search', '')
             ->assertDontSee('Transaction saved successfully.')
@@ -214,6 +214,43 @@ final class TransactionManagerTest extends TestCase
             'frequency' => null,
             'recurring_until' => null,
         ]);
+    }
+
+    public function test_return_from_saved_entry_restores_the_filtered_ledger_and_page(): void
+    {
+        $user = User::factory()->create(['selected_month' => 5, 'selected_year' => 2025]);
+        $import = BankStatementImport::factory()->for($user)->create();
+        $parent = Category::factory()->for($user)->expense()->create();
+        $child = Category::factory()->subcategoryOf($parent)->create();
+        Transaction::factory()->for($user)->for($child)->count(21)->create([
+            'date' => '2025-05-02', 'description' => 'Train', 'type' => 'expense', 'source_import_id' => $import->id,
+        ]);
+        $view = [
+            'periodMonth' => 5, 'periodYear' => 2025, 'search' => 'Train', 'searchScope' => 'history', 'scope' => 'all',
+            'filterParentCategory' => $parent->id, 'filterSubCategory' => $child->id, 'filterType' => 'expense',
+            'filterImportId' => $import->id, 'paginators.page' => 2,
+        ];
+
+        $ledger = Livewire::actingAs($user)->test(TransactionManager::class)
+            ->set('scope', 'all')->set('search', 'Train')->set('filterType', 'expense')
+            ->set('filterParentCategory', $parent->id)->set('filterSubCategory', $child->id)
+            ->set('filterImportId', $import->id)->call('nextPage')
+            ->call('openModal')->set('date', '2026-03-17')->set('amount', '15')->call('save')
+            ->assertHasNoErrors()->assertSet('previousView', $view)->assertDontSee('Back to previous results')
+            ->call('viewSavedEntry')->assertSee('Back to previous results')->call('returnToResults');
+        foreach ($view as $field => $value) {
+            $ledger->assertSet($field, $value);
+        }
+
+        $ledger->assertViewHas('transactions', fn ($rows): bool => $rows->count() === 1 && $rows->first()->description === 'Train');
+        $this->assertSame(2025, $user->refresh()->selected_year);
+    }
+
+    public function test_revealing_an_entry_in_the_same_view_does_not_offer_a_redundant_return(): void
+    {
+        Livewire::actingAs(User::factory()->create())->test(TransactionManager::class)
+            ->set('amount', '8')->call('save')->call('viewSavedEntry')
+            ->assertSeeHtml('data-saved-row')->assertDontSee('Back to previous results')->assertSet('previousView', []);
     }
 
     public function test_ledger_navigation_retires_feedback_even_when_already_on_the_first_page(): void

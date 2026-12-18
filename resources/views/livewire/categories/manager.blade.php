@@ -53,7 +53,7 @@
                                         </div>
                                         <div class="flex shrink-0 gap-3 text-sm @max-[19rem]/group:basis-full @max-[19rem]/group:justify-end">
                                             <button type="button" wire:click="edit({{ $parent->id }})" aria-label="Edit category {{ $parent->name }}" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center sm:min-h-9">Edit</button>
-                                            <button type="button" wire:click="confirmDelete({{ $parent->id }})" aria-label="Delete category {{ $parent->name }}" class="inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-rose-600 hover:text-rose-800 dark:text-rose-400 sm:min-h-9">Delete</button>
+                                            <button type="button" wire:click="confirmDelete({{ $parent->id }})" aria-label="Delete category {{ $parent->name }}" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-rose-600 hover:text-rose-800 dark:text-rose-400 sm:min-h-9">Delete</button>
                                         </div>
                                     </div>
                                     @if ($parent->children->isNotEmpty())
@@ -66,7 +66,7 @@
                                                     </div>
                                                     <div class="flex shrink-0 gap-3 text-sm @max-[19rem]/group:basis-full @max-[19rem]/group:justify-end">
                                                         <button type="button" wire:click="edit({{ $sub->id }})" aria-label="Edit category {{ $sub->name }}" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center sm:min-h-9">Edit</button>
-                                                        <button type="button" wire:click="confirmDelete({{ $sub->id }})" aria-label="Delete category {{ $sub->name }}" class="inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-rose-600 hover:text-rose-800 dark:text-rose-400 sm:min-h-9">Delete</button>
+                                                        <button type="button" wire:click="confirmDelete({{ $sub->id }})" aria-label="Delete category {{ $sub->name }}" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-rose-600 hover:text-rose-800 dark:text-rose-400 sm:min-h-9">Delete</button>
                                                     </div>
                                                 </li>
                                             @endforeach

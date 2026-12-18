@@ -46,7 +46,7 @@
                                     <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs app-muted">
                                         <span>{{ $hasHeader ? 'Header row' : 'No header row' }}</span>
                                         <span>{{ $hasAmountColumn ? 'Signed amount column' : 'Separate debit/credit columns' }}</span>
-                                        <span>{{ $dateFormat }}</span>
+                                        <span>Date example · {{ \Carbon\CarbonImmutable::create(2026, 12, 31)->format($dateFormat) }}</span>
                                     </div>
                                 </div>
 

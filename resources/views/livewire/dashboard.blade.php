@@ -46,7 +46,7 @@
                 </tbody>
             </table>
             @if ($showProjected)
-                <p class="mt-1 text-xs app-muted">{{ $showActual ? 'Actuals include recurring entries through today. ' : '' }}Projections include scheduled entries through month-end.</p>
+                <p class="mt-1 text-pretty text-xs app-muted">{{ $showActual ? 'Actuals include recurring entries through today. ' : '' }}Projections include the full month’s schedule.</p>
             @endif
         </div>
     </section>
@@ -178,7 +178,7 @@
                     <h2 id="dashboard-activity-heading" class="text-lg font-semibold tracking-tight">{{ $showActual ? 'Recent activity' : 'Scheduled activity' }}</h2>
                     <p class="mt-1 text-sm app-muted">{{ $showActual ? 'Recorded entries in ' . $periodLabel . ($showProjected ? ' through today' : '') : 'First scheduled transactions in ' . $periodLabel }}</p>
                 </div>
-                <a class="app-link mt-1 shrink-0 text-sm" href="{{ route('transactions') }}" wire:navigate>All activity</a>
+                <a class="app-link inline-flex min-h-11 shrink-0 items-center text-sm" href="{{ route('transactions') }}" wire:navigate>All activity</a>
             </div>
             @forelse ($recentTransactions as $transaction)
                 <div class="flex items-center justify-between gap-3 border-b border-[#e4e9e1] py-3 last:border-b-0 dark:border-[#304038]">
@@ -201,7 +201,7 @@
                     <h2 id="dashboard-trend-heading" class="text-lg font-semibold tracking-tight">Cash flow trend</h2>
                     <p class="mt-1 text-sm app-muted">Six months ending {{ $periodLabel }}. {{ $showProjected ? 'Current and future months use month-end projections.' : '' }}</p>
                 </div>
-                <a class="app-link mt-1 shrink-0 whitespace-nowrap text-sm" href="{{ route('reports') }}" wire:navigate>Explore reports</a>
+                <a class="app-link inline-flex min-h-11 shrink-0 items-center whitespace-nowrap text-sm" href="{{ route('reports') }}" wire:navigate>Explore reports</a>
             </div>
             @if (collect($trend['income'])->merge($trend['spending'])->merge($trend['invested'])->merge($trend['savings'])->contains(fn ($value) => (float) $value !== 0.0))
                 <div class="relative mt-6 min-h-64 max-h-80 flex-1">
@@ -214,8 +214,8 @@
                     No cash flow data for these months yet. <a class="app-link" href="{{ $newTransactionUrl }}" wire:navigate>Add a transaction</a> to get started.
                 </p>
             @endif
-            <details id="dashboard-trend-data" class="mt-5 text-sm">
-                <summary class="cursor-pointer font-medium app-link">View chart data</summary>
+            <details id="dashboard-trend-data" class="mt-2 text-sm">
+                <summary class="app-link min-h-11 cursor-pointer py-3">View chart data</summary>
                 <div class="mt-3 overflow-x-auto">
                     <table class="app-chart-data-table text-sm tabular-nums">
                         <thead><tr class="border-b border-[#e4e9e1] dark:border-[#304038]"><th scope="col" class="py-2 text-left">Month</th><th scope="col" class="py-2 text-right">Income</th><th scope="col" class="py-2 text-right">Spending</th><th scope="col" class="py-2 text-right">Invested</th><th scope="col" class="py-2 text-right">Savings</th></tr></thead>

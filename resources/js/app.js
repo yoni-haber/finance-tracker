@@ -23,7 +23,7 @@ document.addEventListener('livewire:navigated', hydrateChartsIfPresent);
 
 document.addEventListener('livewire:init', () => {
     installFigureMotion(window.Livewire);
-    installUiFeedback({ document, Livewire: window.Livewire, MutationObserver, requestAnimationFrame });
+    installUiFeedback({ document, Livewire: window.Livewire, requestAnimationFrame });
 
     window.Livewire.on('dashboard-trend-updated', async (payload) => {
         const { renderDashboardTrend } = await loadCharts();

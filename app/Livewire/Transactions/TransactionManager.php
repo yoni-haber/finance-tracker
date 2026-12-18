@@ -62,6 +62,10 @@ class TransactionManager extends Component
     #[Locked]
     public ?string $savedDate = null;
 
+    /** @var array<string, mixed> Ledger state before the save reset pagination. */
+    #[Locked]
+    public array $previousView = [];
+
     /** @var array{?int, string}|null Only needed for the render after "View saved entry". */
     private ?array $entryToReveal = null;
 
@@ -291,8 +295,10 @@ class TransactionManager extends Component
             return;
         }
 
+        $previousView = $this->ledgerView();
         $this->resetForm();
         $this->resetPage();
+        $this->previousView = $previousView;
         $this->savedTransactionId = $saved->id;
         $this->savedDate = $saved->date->toDateString();
         $this->status = 'Transaction saved successfully.';
@@ -305,14 +311,46 @@ class TransactionManager extends Component
             return;
         }
 
-        $user = Auth::user() ?? abort(401);
+        $previousView = $this->previousView;
         $date = CarbonImmutable::parse($this->savedDate);
         $this->entryToReveal = [$this->savedTransactionId, $this->savedDate];
         $this->clearFilters();
         $this->updateSelectedPeriod($date->month, $date->year);
+        if ($previousView !== $this->ledgerView()) {
+            $this->previousView = $previousView;
+        }
+
         $this->dispatch('reveal-saved-entry');
-        $user->setSelectedPeriod($date->month, $date->year);
-        $this->dispatch('period-changed', month: $date->month, year: $date->year)->to(PeriodSelector::class);
+        $this->syncPeriod();
+    }
+
+    public function returnToResults(): void
+    {
+        if (!$this->previousView) {
+            return;
+        }
+
+        $this->fill($this->previousView);
+        $this->clearFeedback();
+        $this->syncPeriod();
+        $this->dispatch('ledger-results-restored');
+    }
+
+    /** @return array<string, mixed> */
+    private function ledgerView(): array
+    {
+        return $this->only([
+            'periodMonth', 'periodYear', 'search', 'searchScope', 'scope',
+            'filterParentCategory', 'filterSubCategory', 'filterType', 'filterImportId',
+        ]) + ['paginators.page' => $this->getPage()];
+    }
+
+    private function syncPeriod(): void
+    {
+        $user = Auth::user() ?? abort(401);
+        $period = $this->selectedPeriod();
+        $user->setSelectedPeriod($period->month, $period->year);
+        $this->dispatch('period-changed', month: $period->month, year: $period->year)->to(PeriodSelector::class);
     }
 
     public function openModal(): void
@@ -469,7 +507,7 @@ class TransactionManager extends Component
 
     private function clearFeedback(): void
     {
-        $this->reset('status', 'savedTransactionId', 'savedDate');
+        $this->reset('status', 'savedTransactionId', 'savedDate', 'previousView');
     }
 
     /** Clear the selected category when the transaction type changes. */

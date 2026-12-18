@@ -74,15 +74,25 @@ it('reviews statement rows with clear selection and import scope', function (int
     }
 
     $webpage->click('Deselect visible')
-        ->assertDontSee('4 selected');
+        ->assertDontSee('4 selected')
+        ->assertSeeIn('[data-included-matches]', '2 possible matches included');
 
     if ($width === 390) {
-        $webpage->select('#review-filter', 'possible');
+        $webpage->click('[data-included-matches]')
+            ->assertSelected('#review-filter', 'possible')
+            ->assertScript('document.activeElement.matches("[data-import-row]")', true);
     } else {
         $webpage->click('[data-review-filter="possible"]');
     }
 
     $webpage->assertSee('Showing 2 of 5 transactions')
+        ->assertScript(<<<'JS'
+            (() => {
+                const rows = [...document.querySelectorAll('[data-import-row] input[type="checkbox"]')];
+                const labels = rows.map(row => row.getAttribute('aria-label'));
+                return new Set(labels).size === 2 && labels.every(label => label.includes('COFFEE KIOSK') && label.includes('−£8.50'));
+            })()
+            JS, true)
         ->click('Select visible')
         ->assertSee('2 selected')
         ->select('#bulk-import-category', '')
@@ -265,6 +275,11 @@ it('keeps page actions beside the title and the shared snapshot date above the f
                     [...row.cells].slice(1, 4).every(cell => getComputedStyle(cell).textAlign === 'right'));
             })()
             JS, true);
+    } else {
+        $page->assertScript('document.querySelector("article").offsetHeight <= 125', true)
+            ->click('article:first-child button:has-text("Show details")')
+            ->assertSee('Hide details')
+            ->click('Hide details');
     }
     $menu = $width === 1440 ? 'tbody tr:first-child [data-payment-menu]' : 'article:first-child [data-payment-menu]';
     $page->navigate('/upcoming-payments')->assertSee('Renewal')->assertSee('£42.00')
@@ -282,6 +297,14 @@ it('keeps page actions beside the title and the shared snapshot date above the f
         ->click($menu)
         ->assertAttribute($menu, 'aria-expanded', 'true')
         ->click('[role="menuitem"]:visible:has-text("Record transaction")')->assertVisible('#paid-amount')
+        ->click('dialog[open] button:has-text("Cancel")')
+        ->click('[data-payment-actions]:visible button:has-text("Mark done")')
+        ->assertSee('Payment marked done.')
+        ->click('header [aria-keyshortcuts="N"]')
+        ->assertVisible('#plan-name')->click('dialog[open] button:has-text("Cancel")')
+        ->assertDontSee('Payment marked done.')
+        ->click('button:has-text("Undo")')
+        ->assertSee('Payment plan restored.')
         ->assertNoJavaScriptErrors();
 })->with([1440, 390]);
 
@@ -451,7 +474,7 @@ it('opens quick entry from the keyboard and offers categories without overriding
     $travel = Category::factory()->for($user)->expense()->create(['name' => 'Travel']);
     Category::factory()->subcategoryOf($travel)->create(['name' => 'Rail']);
     Transaction::factory()->for($user)->for($food)->create(['type' => 'expense', 'description' => 'Corner shop', 'date' => today()]);
-    $page = loginForBrowserTest($user)->click('Transactions')
+    $page = loginForBrowserTest($user)->click('Transactions')->resize(1440, 900)
         ->select('select[aria-label="Category filter"]', (string) $travel->id)
         ->assertSee('No transactions found for this period with the active filters.')
         ->keys('[data-new-transaction]', 'n')->assertVisible('#transaction-amount')
@@ -461,12 +484,24 @@ it('opens quick entry from the keyboard and offers categories without overriding
         ->type('#transaction-description', 'Corner shop')
         ->assertSee('Suggested')
         ->assertSelected('#transaction-category', (string) $travel->id)
+        ->assertScript(<<<'JS'
+            (() => {
+                const dialog = document.querySelector('dialog[open]');
+                const submit = dialog.querySelector('button[type="submit"]').getBoundingClientRect();
+                return dialog.scrollHeight <= dialog.clientHeight && submit.bottom <= dialog.getBoundingClientRect().bottom;
+            })()
+            JS, true)
         ->screenshot(filename: 'transaction-suggestion')
         ->click('dialog[open] button:has-text("Groceries")')
         ->assertSelected('#transaction-category', (string) $food->id);
 
     $page->click('dialog[open] button[type="submit"]')
         ->assertSee('Transaction saved successfully.')->assertMissing('dialog[open]')
+        ->click('button:has-text("View saved entry")')
+        ->assertScript('document.activeElement.matches("[data-saved-row]")', true)
+        ->click('Back to previous results')
+        ->assertSelected('select[aria-label="Category filter"]', (string) $travel->id)
+        ->assertScript('document.activeElement.matches("[data-results-count]")', true)
         ->type('#transaction-search', 'n')->assertMissing('dialog[open]')
         ->assertMissing('[data-action-feedback]')
         ->assertScript('document.activeElement.id', 'transaction-search')
@@ -485,13 +520,25 @@ it('keeps amounts and row actions visible when searching the selected month', fu
 
     $page = loginForBrowserTest($user)->click('Transactions')->resize($width, 900)
         ->assertSee('Station shop')->assertSee('£12.00')->assertSee('£30.00')
-        ->assertSee('Edit')->assertSee('Delete')->assertDontSee('Duplicate')
+        ->assertDontSee('Duplicate')
         ->assertScript(<<<'JS'
             ['£12.00', '£30.00'].every(amount => [...document.querySelectorAll('tbody td.tabular-nums, article .tabular-nums')]
                 .some(cell => cell.textContent.includes(amount) && cell.checkVisibility() && cell.getBoundingClientRect().right <= innerWidth))
             JS, true)
         ->assertScript('document.documentElement.scrollWidth <= window.innerWidth', true)
         ->screenshot(filename: 'transaction-ledger-' . $width);
+
+    if ($width === 390) {
+        $page->assertScript('document.querySelector("[data-ledger-menu]").closest("article").offsetHeight < 105', true)
+            ->assertScript('document.querySelector("[data-ledger-menu]").offsetHeight >= 44', true)
+            ->click('article:first-child [data-ledger-menu]')
+            ->assertSee('Delete')
+            ->click('[role="menuitem"]:visible:has-text("Edit")')
+            ->assertVisible('#transaction-amount')
+            ->click('dialog[open] button:has-text("Cancel")');
+    } else {
+        $page->assertSee('Edit')->assertSee('Delete');
+    }
 
     $page->select('#transaction-search-scope', 'month')->type('#transaction-search', 'Station')
         ->assertSee('2 results')->assertSee('including scheduled entries')
@@ -518,7 +565,12 @@ it('searches historical occurrences and applies the type filter', function (int 
         ->screenshot(filename: 'transaction-history-' . $width);
 
     if ($width < 640) {
-        $webpage->assertScript('document.getElementById("ledger-filters").offsetHeight === 0', true)
+        $webpage->click('article:has-text("Browser test rent") [data-ledger-menu] >> nth=0')
+            ->click('[role="menuitem"]:visible:has-text("Edit occurrence")')
+            ->assertSelected('#transaction-edit-scope', 'only')
+            ->assertSee('This payment becomes a separate entry.')
+            ->click('dialog[open] button:has-text("Cancel")')
+            ->assertScript('document.getElementById("ledger-filters").offsetHeight === 0', true)
             ->click('[data-toggle-filters]');
     }
 
@@ -617,9 +669,13 @@ it('updates report totals and separate net worth charts when the range changes',
             JS, true)
         ->screenshotElement('div:has(> section[aria-labelledby="budgets-heading"])', 'report-cards-' . $width)
         ->assertScript('document.documentElement.scrollWidth <= window.innerWidth', true);
-    $webpage->script('const chart = document.querySelector("#budgetPerformanceChart").getBoundingClientRect(); window.budgetChartSize = { width: chart.width, height: chart.height }');
+    $webpage->script(<<<'JS'
+        window.budgetChartSize = document.querySelector('#budgetPerformanceChart').getBoundingClientRect();
+        window.closedChangesHeight = document.querySelector('[aria-labelledby="category-changes-heading"]').offsetHeight;
+        JS);
     $webpage->click('#budget-data summary')
         ->assertVisible('#budget-data table')
+        ->assertScript('document.querySelector("[aria-labelledby=category-changes-heading]").offsetHeight <= window.closedChangesHeight', true)
         ->assertScript('(() => { const chart = document.querySelector("#budgetPerformanceChart").getBoundingClientRect(); return Math.abs(chart.width - window.budgetChartSize.width) < 1 && Math.abs(chart.height - window.budgetChartSize.height) < 1; })()', true)
         ->click('#budget-data summary');
     $webpage->script('window.Flux.appearance = "light"');
@@ -628,6 +684,33 @@ it('updates report totals and separate net worth charts when the range changes',
     $webpage->screenshotElement('section[aria-labelledby="net-worth-heading"]', 'net-worth-' . $width . '-dark')
         ->assertNoJavaScriptErrors();
 })->with([1440, 390]);
+
+it('rolls the signed balance down for a larger shortfall and up for equal-sized savings', function (): void {
+    $user = User::factory()->withoutTwoFactor()->create();
+    $month = today()->startOfMonth();
+    $user->transactions()->createMany([
+        ['date' => $month, 'type' => 'expense', 'amount' => 100],
+        ['date' => $month->copy()->subMonth(), 'type' => 'expense', 'amount' => 200],
+        ['date' => $month->copy()->subMonths(2), 'type' => 'income', 'amount' => 200],
+    ]);
+    $page = loginForBrowserTest($user)->navigate('/reports')
+        ->assertAttribute('[data-figure="savings"]', 'data-figure-value', '-10000');
+    $page->script(<<<'JS'
+        window.balanceRolls = {};
+        document.addEventListener('animationstart', event => {
+            const balance = event.target.closest('[data-figure="savings"]');
+            if (balance && event.animationName === 'roll-digit') {
+                window.balanceRolls[balance.dataset.figureValue] = event.target.style.getPropertyValue('--offset');
+            }
+        });
+        JS);
+    $page->click('[aria-label="Previous month"]')
+        ->assertScript('window.balanceRolls["-20000"]', '-100%')
+        ->click('[aria-label="Previous month"]')
+        ->assertScript('window.balanceRolls["20000"]', '100%')
+        ->assertSeeIn('[data-figure="savings"]', '£200.00')
+        ->assertNoJavaScriptErrors();
+});
 
 it('compares months and drills into report figures without losing the chosen range', function (int $width): void {
     $user = User::factory()->withoutTwoFactor()->create();
