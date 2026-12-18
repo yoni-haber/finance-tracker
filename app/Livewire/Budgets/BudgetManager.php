@@ -27,6 +27,10 @@ class BudgetManager extends Component
 
     public ?int $category_id = null;
 
+    public string $newCategoryName = '';
+
+    public string $newCategoryTreatment = Category::TREATMENT_SPENDING;
+
     public int $month;
 
     public int $year;
@@ -54,7 +58,6 @@ class BudgetManager extends Component
 
         $budgets = Budget::with('category.children')
             ->where('user_id', $userId)
-            ->when($this->filterCategory, fn ($query) => $query->where('category_id', $this->filterCategory))
             ->where('month', $this->periodMonth)
             ->where('year', $this->periodYear)
             ->orderByDesc('year')
@@ -86,6 +89,11 @@ class BudgetManager extends Component
         ];
         $investmentTotals['toGoal'] = max(0, $investmentTotals['target'] - $investmentTotals['invested']);
 
+        if ($this->filterCategory) {
+            $budgets = $budgets->where('category_id', $this->filterCategory)->values();
+            $budgetRows = $budgetRows->where('budget.category_id', $this->filterCategory)->values();
+        }
+
         // Spending limits and investment goals use expense parent categories.
         $categories = Category::forUser($userId)
             ->expense()
@@ -116,9 +124,27 @@ class BudgetManager extends Component
         ]);
     }
 
+    public function createCategory(): void
+    {
+        $this->newCategoryName = trim($this->newCategoryName);
+        $this->validate([
+            'newCategoryName' => ['required', 'string', 'max:255', Rule::unique('categories', 'name')
+                ->where('user_id', Auth::id())->where('type', 'expense')->whereNull('parent_id')],
+            'newCategoryTreatment' => ['required', Rule::in([Category::TREATMENT_SPENDING, Category::TREATMENT_INVESTMENT])],
+        ], [], ['newCategoryName' => 'category name']);
+
+        $category = Category::create([
+            'user_id' => Auth::id(),
+            'type' => 'expense',
+            'name' => $this->newCategoryName,
+            'expense_treatment' => $this->newCategoryTreatment,
+        ]);
+        $this->category_id = $category->id;
+    }
+
     public function save(): void
     {
-        $data = $this->validate($this->rules());
+        $data = $this->validate($this->rules(), ['category_id.required' => 'Choose a category for this budget.']);
         $data['user_id'] = Auth::id();
 
         if ($this->budgetExists($data)) {
@@ -149,6 +175,7 @@ class BudgetManager extends Component
     public function openModal(): void
     {
         $this->resetForm();
+        $this->category_id = $this->filterCategory;
         $this->month = $this->periodMonth;
         $this->year = $this->periodYear;
         $this->dispatch('open-budget-modal');
@@ -266,6 +293,7 @@ class BudgetManager extends Component
     {
         $this->budgetId = null;
         $this->category_id = null;
+        $this->reset('newCategoryName', 'newCategoryTreatment');
         $this->amount = '';
 
         $this->resetValidation();

@@ -31,7 +31,7 @@ final class PeriodSelectorVisibilityTest extends TestCase
         $user = User::factory()->create();
         $this->actingAs($user);
 
-        foreach (['dashboard', 'transactions', 'budgets'] as $route) {
+        foreach (['dashboard', 'transactions', 'budgets', 'reports'] as $route) {
             $this->get(route($route))->assertOk()->assertSeeHtml('aria-label="Previous month"');
         }
 
@@ -40,7 +40,7 @@ final class PeriodSelectorVisibilityTest extends TestCase
             'aria-label="Previous month"',
         ]);
 
-        foreach (['categories', 'net-worth', 'reports', 'statements.import', 'upcoming-payments'] as $route) {
+        foreach (['categories', 'net-worth', 'statements.import', 'upcoming-payments'] as $route) {
             $this->get(route($route))->assertOk()->assertDontSeeHtml('aria-label="Previous month"');
         }
     }

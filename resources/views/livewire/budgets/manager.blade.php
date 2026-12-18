@@ -1,32 +1,25 @@
-<div class="space-y-5">
-    <x-page-header title="Budgets">
-        <x-slot:period class="@min-[49rem]:order-none @min-[49rem]:w-auto">
-            <livewire:period-selector :key="'budgets-period-selector'" />
-            <button type="button" wire:click="copyFromPreviousMonth" wire:loading.attr="disabled" wire:target="copyFromPreviousMonth" class="app-button-secondary" title="Copy budgets from {{ $previousPeriodLabel }} into {{ $periodLabel }}">
-                <span wire:loading.remove wire:target="copyFromPreviousMonth">Copy previous month</span>
-                <span wire:loading wire:target="copyFromPreviousMonth">Copying…</span>
-            </button>
-        </x-slot:period>
-        <button type="button" wire:click="openModal" class="app-button-primary max-sm:px-3 max-[22rem]:text-xs">+ New budget</button>
+<div class="space-y-3 sm:space-y-5">
+    <x-page-header title="Budgets" period-key="budgets">
+        <x-create-action label="New budget" wire:click="openModal" />
     </x-page-header>
-    <div class="grid gap-3 lg:grid-cols-2">
+    <div class="grid gap-3 min-[54rem]:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
         @foreach ([
             ['Budgeted spending', $budgetTotals['planned'], $budgetTotals['spent'], $budgetTotals['projected'], false],
             ['Investment goals', $investmentTotals['target'], $investmentTotals['invested'], $investmentTotals['projected'], true],
         ] as [$heading, $limit, $actual, $projected, $investment])
-            <section class="app-card min-w-0 p-4 sm:p-5" aria-label="{{ $heading }}">
+            <section class="app-card finance-panel min-w-0 p-3 sm:p-5" data-finance="{{ $investment ? 'invested' : 'spending' }}" aria-label="{{ $heading }}">
                 <div class="flex flex-wrap items-baseline justify-between gap-2">
-                    <h2 class="text-lg font-semibold">{{ $heading }}</h2>
-                    <span class="text-sm tabular-nums app-muted">£{{ \App\Support\Money::formatPennies($limit) }} {{ $investment ? 'target' : 'planned' }}</span>
+                    <h2 class="finance-ink text-base sm:text-lg font-semibold">{{ $heading }}</h2>
+                    <span class="text-sm font-semibold tabular-nums app-muted">£{{ \App\Support\Money::formatPennies($limit) }} {{ $investment ? 'target' : 'planned' }}</span>
                 </div>
-                <dl class="mt-3 grid grid-cols-[1fr_auto_auto] items-baseline gap-x-3 text-sm tabular-nums">
+                <dl class="mt-3 grid grid-cols-[1fr_auto_auto] max-[23rem]:grid-cols-[1fr_auto] items-baseline gap-x-3 text-sm tabular-nums">
                     @foreach (['actual' => $actual, 'projected' => $projected] as $basis => $value)
                         @continue($basis === 'actual' ? !$showActual : !$showProjected)
                         @php
                             $balance = $limit - $value;
                             $tone = match (true) {
                                 $investment && $balance > 0 => 'text-finance-investment',
-                                !$investment && $balance < 0 => $basis === 'actual' ? 'text-rose-700 dark:text-finance-negative' : 'text-finance-warning',
+                                !$investment && $balance < 0 => $basis === 'actual' ? 'text-finance-negative' : 'text-finance-warning',
                                 default => 'text-finance-positive',
                             };
                         @endphp
@@ -38,8 +31,8 @@
                                     {{ $showProjected ? 'Actual to date' : 'Month total' }}
                                 @endif
                             </dt>
-                            <dd class="text-right text-base font-semibold sm:text-lg">{{ $value < 0 ? '−' : '' }}£{{ \App\Support\Money::formatPennies(abs($value)) }}</dd>
-                            <dd class="text-right font-medium {{ $tone }}">
+                            <dd class="text-right text-base sm:text-lg {{ $basis === 'projected' && $showActual ? 'finance-context font-medium' : 'finance-ink font-semibold' }}">{{ $value < 0 ? '−' : '' }}£{{ \App\Support\Money::formatPennies(abs($value)) }}</dd>
+                            <dd class="text-right font-medium max-[23rem]:col-span-full {{ $tone }}">
                                 @if ($investment && $balance <= 0)
                                     {{ $limit === 0 ? 'No target' : 'Goal met' }}
                                 @else
@@ -65,14 +58,17 @@
     @endif
 
     {{-- Main budgets card --}}
-    <div class="app-card overflow-hidden">
+    <div class="app-card @container/budgets overflow-hidden">
 
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-app-border p-4 sm:p-5">
             <div class="min-w-0 flex-1 basis-80">
                 <h2 class="font-semibold">Budget progress</h2>
                 <p class="mt-1 text-sm app-muted">
-                    @if ($showActual && $showProjected)
-                        Bars show usage through today, including recurring entries. Projections include later scheduled transactions.
+                    @if ($filterCategory)
+                        Monthly totals include all categories.
+                        <button type="button" class="app-link ml-1 inline-flex min-h-10 items-center" wire:click="$set('filterCategory', null)">Clear filter</button>
+                    @elseif ($showActual && $showProjected)
+                        Bars show progress through today. Projections include scheduled payments.
                     @elseif ($showProjected)
                         Projections include all scheduled transactions for {{ $periodLabel }}.
                     @else
@@ -80,16 +76,28 @@
                     @endif
                 </p>
             </div>
-            <select wire:model.live="filterCategory" aria-label="Filter budgets by category" class="app-field app-filter-select text-sm">
-                <option value="">All categories</option>
-                @foreach ($categories as $category)
-                    <option value="{{ $category->id }}">{{ $category->name }}{{ $category->expense_treatment === \App\Models\Category::TREATMENT_INVESTMENT ? ' · Investment goal' : '' }}</option>
-                @endforeach
-            </select>
+            <div class="flex w-full items-center justify-between gap-2 @min-[20rem]/budgets:gap-3 @min-[28rem]/budgets:gap-4 @min-[48rem]/budgets:w-auto" data-budget-controls>
+                <button type="button" wire:click="copyFromPreviousMonth" wire:loading.attr="disabled" wire:target="copyFromPreviousMonth" class="app-link inline-flex min-h-11 shrink-0 items-center justify-center gap-2 text-sm @max-[22rem]/budgets:text-xs @max-[20rem]/budgets:max-w-[5.25rem] @max-[20rem]/budgets:leading-tight" title="Copy budgets from {{ $previousPeriodLabel }} into {{ $periodLabel }}">
+                    <flux:icon.document-duplicate class="hidden size-4 @min-[28rem]/budgets:block" aria-hidden="true" />
+                    <span wire:loading.remove wire:target="copyFromPreviousMonth">Copy previous month</span>
+                    <span wire:loading wire:target="copyFromPreviousMonth">Copying…</span>
+                </button>
+                {{-- Keep the native picker and let the selected name wrap on narrow screens. --}}
+                <div class="app-field app-filter-select relative flex min-w-0 flex-1 items-center justify-between gap-2 focus-within:ring-2 focus-within:ring-emerald-600 @max-[22rem]/budgets:px-2 @min-[48rem]/budgets:w-56 @min-[48rem]/budgets:flex-none">
+                    <span aria-hidden="true" class="min-w-0 [overflow-wrap:anywhere]">{{ $categories->firstWhere('id', $filterCategory)?->name ?? 'All categories' }}</span>
+                    <flux:icon.chevron-down class="size-4 shrink-0 app-muted" aria-hidden="true" />
+                    <select wire:model.live="filterCategory" aria-label="Filter budgets by category" class="absolute inset-0 h-full w-full cursor-pointer opacity-0">
+                        <option value="">All categories</option>
+                        @foreach ($categories as $category)
+                            <option value="{{ $category->id }}">{{ $category->name }}{{ $category->expense_treatment === \App\Models\Category::TREATMENT_INVESTMENT ? ' · Investment goal' : '' }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            </div>
         </div>
 
         {{-- Budgets table --}}
-        <div class="hidden overflow-x-auto md:block" role="region" aria-label="Budget progress for {{ $periodLabel }}" tabindex="0">
+        <div class="hidden overflow-x-auto @min-[47rem]/budgets:block" role="region" aria-label="Budget progress for {{ $periodLabel }}" tabindex="0">
             <table class="w-full divide-y divide-zinc-200 text-sm dark:divide-zinc-700">
                 <thead class="bg-zinc-50 dark:bg-zinc-800">
                     <tr>
@@ -130,11 +138,11 @@
                             };
                         @endphp
                         <tr class="hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
-                            <td class="px-3 py-2 font-medium text-zinc-900 dark:text-white"><a class="app-link" href="{{ route('transactions', ['type' => 'expense', 'category' => $budget->category_id]) }}" wire:navigate>{{ $budget->category->name }}</a>@if ($summary['isInvestment']) <span class="app-badge ml-1">Investment goal</span>@endif</td>
-                            <td class="px-3 py-2 text-right font-medium tabular-nums text-zinc-900 dark:text-white">{{ \App\Support\Money::format($summary['budget']) }}</td>
+                            <td class="px-3 py-2 font-medium text-app-ink"><a class="app-link inline-flex min-h-10 items-center [overflow-wrap:anywhere]" href="{{ route('transactions', ['type' => 'expense', 'category' => $budget->category_id]) }}" wire:navigate>{{ $budget->category->name }}</a>@if ($summary['isInvestment']) <span class="finance-tag ml-1" data-finance="invested">Investment goal</span>@endif</td>
+                            <td class="px-3 py-2 text-right tabular-nums app-muted">{{ \App\Support\Money::format($summary['budget']) }}</td>
                             @if ($showActual)
                                 <td class="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-                                    <span class="font-medium">{{ \App\Support\Money::format($summary['actual']) }}</span>
+                                    <span class="font-semibold">{{ \App\Support\Money::format($summary['actual']) }}</span>
                                     <span class="block text-xs {{ $budgetTone }}">
                                         @if ($summary['isInvestment'])
                                             {{ $summary['goalMet'] ? 'Goal met' : \App\Support\Money::format($summary['remaining']) . ' to goal' }}
@@ -159,21 +167,21 @@
                                 <td class="px-3 py-2 whitespace-nowrap"><x-budget-forecast :summary="$summary" :column="true" /></td>
                             @endif
                             <td class="px-3 py-2 text-right whitespace-nowrap space-x-3">
-                                <button type="button" wire:click="edit({{ $budget->id }})" class="app-row-action">Edit</button>
-                                <button type="button" wire:click="confirmDelete({{ $budget->id }})"
+                                <button type="button" wire:click="edit({{ $budget->id }})" aria-label="Edit {{ $budget->category->name }} budget" class="app-row-action">Edit</button>
+                                <button type="button" wire:click="confirmDelete({{ $budget->id }})" aria-label="Delete {{ $budget->category->name }} budget"
                                         wire:loading.attr="disabled" wire:target="confirmDelete"
                                         class="app-row-action app-row-action-danger">Delete</button>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ $showActual ? ($showProjected ? 6 : 5) : 4 }}" class="px-4 py-8 text-center text-sm text-zinc-600 dark:text-zinc-400">No budgets defined for this period.</td>
+                            <td colspan="{{ $showActual ? ($showProjected ? 6 : 5) : 4 }}" class="px-4 py-8 text-center text-sm text-zinc-600 dark:text-zinc-400">{{ $filterCategory ? 'No budget for this category in ' . $periodLabel . '.' : 'No budgets defined for this period.' }}</td>
                         </tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
-        <div class="divide-y divide-app-border md:hidden">
+        <div class="divide-y divide-app-border @min-[47rem]/budgets:hidden">
             @forelse ($budgetRows as $row)
                 @php
                     $budget = $row['budget'];
@@ -199,8 +207,8 @@
                 @endphp
                 <article class="p-4">
                     <div class="flex flex-wrap items-start justify-between gap-2">
-                        <h3 class="font-semibold"><a class="app-link" href="{{ route('transactions', ['type' => 'expense', 'category' => $budget->category_id]) }}" wire:navigate>{{ $summary['category'] }}</a></h3>
-                        <span class="text-sm tabular-nums app-muted">{{ \App\Support\Money::format($summary['budget']) }} {{ $summary['isInvestment'] ? 'target' : 'limit' }}</span>
+                        <h3 class="font-semibold"><a class="app-link inline-flex min-h-10 items-center [overflow-wrap:anywhere]" href="{{ route('transactions', ['type' => 'expense', 'category' => $budget->category_id]) }}" wire:navigate>{{ $summary['category'] }}</a></h3>
+                        <span class="text-sm tabular-nums {{ $summary['isInvestment'] ? 'text-finance-investment' : 'app-muted' }}">{{ \App\Support\Money::format($summary['budget']) }} {{ $summary['isInvestment'] ? 'target' : 'limit' }}</span>
                     </div>
                     @if ($showActual)
                         <div class="mt-2 flex flex-wrap justify-between gap-1 text-sm tabular-nums">
@@ -222,10 +230,10 @@
                     @if ($showProjected)
                         <x-budget-forecast :summary="$summary" />
                     @endif
-                    <div class="mt-3 flex gap-4 text-sm"><button type="button" wire:click="edit({{ $budget->id }})" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center">Edit</button><button type="button" wire:click="confirmDelete({{ $budget->id }})" class="inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-rose-700 dark:text-rose-400">Delete</button></div>
+                    <div class="mt-3 flex gap-4 text-sm"><button type="button" wire:click="edit({{ $budget->id }})" aria-label="Edit {{ $budget->category->name }} budget" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center">Edit</button><button type="button" wire:click="confirmDelete({{ $budget->id }})" aria-label="Delete {{ $budget->category->name }} budget" class="inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-rose-700 dark:text-rose-400">Delete</button></div>
                 </article>
             @empty
-                <p class="app-empty m-4">No budgets for this month. Add a budget or copy one from last month to get started.</p>
+                <p class="app-empty m-4">{{ $filterCategory ? 'No budget for this category in ' . $periodLabel . '.' : 'No budgets for this month. Add a budget or copy one from last month to get started.' }}</p>
             @endforelse
         </div>
     </div>
@@ -239,8 +247,8 @@
         class="min-w-0 w-[calc(100vw-2rem)] max-w-xl"
     >
         <div class="space-y-5">
-            @php($selectedBudgetIsInvestment = $categories->firstWhere('id', $category_id)?->expense_treatment === \App\Models\Category::TREATMENT_INVESTMENT)
-            <div><flux:heading size="lg">{{ $budgetId ? 'Edit budget' : 'New budget' }}</flux:heading><p class="mt-1 text-sm app-muted">Set a spending limit or investment goal for one category.</p></div>
+            @php($selectedBudgetIsInvestment = ($categories->isEmpty() ? $newCategoryTreatment : $categories->firstWhere('id', $category_id)?->expense_treatment) === \App\Models\Category::TREATMENT_INVESTMENT)
+            <div><flux:heading size="lg">{{ $budgetId ? 'Edit budget' : 'New budget' }}</flux:heading>@if ($categories->isNotEmpty())<p class="mt-1 text-sm app-muted">Set a spending limit or investment goal for one category.</p>@endif</div>
             @if ($editingBudgetSummary && (int) $category_id === $editingBudgetCategoryId && $month === $periodMonth && $year === $periodYear)
                 <div class="space-y-2 rounded-xl border border-app-border bg-zinc-50 p-4 text-sm dark:bg-zinc-800/50">
                     <p class="font-semibold">{{ $editingBudgetSummary['category'] }} · {{ $periodLabel }}</p>
@@ -253,14 +261,29 @@
                                 @if ($selectedBudgetIsInvestment && $newRemaining <= 0)
                                     <strong class="text-finance-positive">Goal met</strong>
                                 @else
-                                    <strong class="{{ !$selectedBudgetIsInvestment && $newRemaining < 0 ? 'text-rose-700 dark:text-finance-negative' : '' }}">£{{ \App\Support\Money::formatPennies(abs($newRemaining)) }} {{ $selectedBudgetIsInvestment ? 'to goal' : ($newRemaining < 0 ? 'over limit' : 'left') }}</strong>
+                                    <strong class="{{ !$selectedBudgetIsInvestment && $newRemaining < 0 ? 'text-finance-negative' : '' }}">£{{ \App\Support\Money::formatPennies(abs($newRemaining)) }} {{ $selectedBudgetIsInvestment ? 'to goal' : ($newRemaining < 0 ? 'over limit' : 'left') }}</strong>
                                 @endif
                             @endif
                         </div>
                     @endforeach
                 </div>
             @endif
-            <form wire:submit.prevent="save" class="space-y-4">
+            <form wire:submit="{{ $categories->isEmpty() ? 'createCategory' : 'save' }}" class="space-y-4">
+                @if ($categories->isEmpty())
+                    <fieldset wire:key="budget-new-category" class="space-y-2">
+                        <legend class="font-medium">Create your first budget category</legend>
+                        <p class="text-sm app-muted">Your budget details will stay here when you create the category.</p>
+                        <label for="budget-category-name" class="app-form-label">Category name</label>
+                        <input id="budget-category-name" class="app-field w-full" wire:model="newCategoryName" placeholder="e.g. Groceries" maxlength="255">
+                        @error('newCategoryName') <p class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror
+                        <label for="budget-category-kind" class="app-form-label">Budget type</label>
+                        <select id="budget-category-kind" class="app-field w-full" wire:model.live="newCategoryTreatment">
+                            <option value="spending">Spending limit</option>
+                            <option value="investment">Investment goal</option>
+                        </select>
+                        @error('newCategoryTreatment') <p class="app-form-error" role="alert">{{ $message }}</p> @enderror
+                    </fieldset>
+                @else
                 <div>
                     <label for="budget-category" class="app-form-label">Category</label>
                     <select id="budget-category" wire:model.live="category_id"
@@ -272,6 +295,7 @@
                     </select>
                     @error('category_id') <p class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror
                 </div>
+                @endif
 
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div>
@@ -307,11 +331,15 @@
                             Cancel
                         </button>
                     </flux:modal.close>
+                    @if ($categories->isEmpty())
+                        <button type="submit" wire:loading.attr="disabled" class="app-button-primary">Create category</button>
+                    @else
                     <button type="submit" wire:loading.attr="disabled" wire:target="save"
                             class="app-button-primary">
                         <span wire:loading.remove wire:target="save">{{ $budgetId ? 'Save changes' : 'Add budget' }}</span>
                         <span wire:loading wire:target="save">Saving…</span>
                     </button>
+                    @endif
                 </div>
             </form>
         </div>

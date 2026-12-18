@@ -828,7 +828,7 @@ final class CategoryManagerTest extends TestCase
             ->assertSet('expenseTreatment', Category::TREATMENT_SPENDING);
     }
 
-    public function test_investment_badge_uses_pill_styling_and_form_omits_historical_copy(): void
+    public function test_expense_badges_match_report_series_and_form_omits_historical_copy(): void
     {
         $user = User::factory()->create();
         Category::factory()->for($user)->expense()->create([
@@ -836,11 +836,14 @@ final class CategoryManagerTest extends TestCase
             'expense_treatment' => Category::TREATMENT_INVESTMENT,
         ]);
 
+        Category::factory()->for($user)->expense()->create(['expense_treatment' => Category::TREATMENT_SAVING]);
+        Category::factory()->for($user)->expense()->create(['expense_treatment' => Category::TREATMENT_SPENDING]);
+
         Livewire::actingAs($user)
             ->test(CategoryManager::class)
-            ->assertSee('Investment')
-            ->assertSeeHtml('rounded-full bg-violet-100')
-            ->assertSeeHtml('font-medium text-violet-700')
+            ->assertSeeHtml('class="finance-tag" data-finance="invested">Investment</span>')
+            ->assertSeeHtml('class="finance-tag" data-finance="savings">Saving</span>')
+            ->assertSeeHtml('class="finance-tag" data-finance="spending">Spending</span>')
             ->assertDontSee('Changing this also recalculates historical dashboards and reports.');
     }
 

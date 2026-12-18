@@ -118,20 +118,37 @@ export const renderReportsChart = (chartData = parseData(document.getElementById
     const axisColour = colours.axis;
     const gridColour = colours.grid;
 
+    const points = values => values.map((value, index) =>
+        chartData.availableMonths.includes(chartData.labels[index]) ? value : null
+    );
+
     replaceChart('incomeVsExpensesChart', {
         type: 'line',
         data: {
             labels: chartData.labels,
             datasets: [
-                { label: 'Income', data: chartData.income, borderColor: colours.income, backgroundColor: colours.income, tension: 0.3 },
-                { label: 'Spending', data: chartData.spending, borderColor: colours.spending, backgroundColor: colours.spending, tension: 0.3 },
-                { label: 'Invested', data: chartData.invested, borderColor: colours.invested, backgroundColor: colours.invested, tension: 0.3 },
-                { label: 'Savings', data: chartData.savings, borderColor: colours.savings, backgroundColor: colours.savings, tension: 0.3 },
+                { label: 'Income', data: points(chartData.income), borderColor: colours.income, backgroundColor: colours.income, tension: 0.3 },
+                { label: 'Spending', data: points(chartData.spending), borderColor: colours.spending, backgroundColor: colours.spending, tension: 0.3 },
+                { label: 'Invested', data: points(chartData.invested), borderColor: colours.invested, backgroundColor: colours.invested, tension: 0.3 },
+                { label: 'Savings', data: points(chartData.savings), borderColor: colours.savings, backgroundColor: colours.savings, tension: 0.3 },
             ],
         },
         options: {
             responsive: true,
             interaction: { intersect: false, mode: 'index' },
+            elements: { point: { hitRadius: 12 } },
+            onClick(event, _active, chart) {
+                const [point] = chart.getElementsAtEventForMode(event, 'nearest', { intersect: true }, false);
+                if (!point) return;
+
+                const metric = chart.data.datasets[point.datasetIndex].label.toLowerCase();
+                const row = document.querySelector(`#cash-flow-data [data-flow-month="${point.index}"]`);
+                row?.querySelector(`[data-flow-metric="${metric}"]`)?.click();
+            },
+            onHover(event, _active, chart) {
+                const hits = chart.getElementsAtEventForMode(event, 'nearest', { intersect: true }, false);
+                chart.canvas.style.cursor = hits.length ? 'pointer' : '';
+            },
             maintainAspectRatio: false,
             scales: {
                 x: { ticks: { color: axisColour }, grid: { display: false } },

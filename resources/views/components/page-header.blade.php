@@ -1,21 +1,26 @@
-@props(['title', 'description' => null, 'descriptionClass' => 'max-w-2xl'])
+@props(['title', 'description' => null, 'periodKey' => null, 'periodLabel' => 'Reporting period'])
 
-<header @class([
-    'app-page-header' => $description,
-    '@container flex flex-wrap items-center gap-3' => ! $description,
-])>
-    <div class="min-w-0 mr-auto">
-        <h1 @class(['app-page-title', 'max-sm:text-2xl max-[22rem]:text-xl' => ! $description])>{{ $title }}</h1>
-        @if ($description)
-            <p class="mt-2 text-sm app-muted {{ $descriptionClass }}">{{ $description }}</p>
+<header class="app-page-header @container/page-header">
+    <div @class(['flex min-h-11 items-center justify-between gap-x-4', 'col-span-full' => !isset($filters)])>
+        <h1 class="app-page-title">{{ $title }}</h1>
+        @if ($slot->isNotEmpty())
+            <div class="shrink-0">{{ $slot }}</div>
         @endif
     </div>
-    @isset($period)
-        <div {{ $period->attributes->class(['order-last flex w-full flex-wrap items-center gap-2']) }}>
-            {{ $period }}
+    @if ($periodKey)
+        <div role="group" aria-label="{{ $periodLabel }}" class="col-span-full">
+            <livewire:period-selector :key="$periodKey . '-period-selector'" />
+        </div>
+    @endif
+    @isset($filters)
+        <div class="col-span-full @min-[36rem]/page-header:col-start-2 @min-[36rem]/page-header:row-start-1">
+            {{ $filters }}
         </div>
     @endisset
-    @if ($slot->isNotEmpty())
-        <div class="flex flex-wrap items-center gap-2">{{ $slot }}</div>
+    @if ($description)
+        <div class="col-span-full flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <p class="max-w-2xl text-sm app-muted">{{ $description }}</p>
+            {{ $secondary ?? '' }}
+        </div>
     @endif
 </header>

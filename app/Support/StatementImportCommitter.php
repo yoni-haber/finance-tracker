@@ -6,6 +6,7 @@ namespace App\Support;
 
 use App\Models\BankStatementImport;
 use App\Models\Transaction;
+use App\Support\BankStatement\DuplicateDetector;
 use Exception;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -17,9 +18,11 @@ readonly class StatementImportCommitter
     ) {}
 
     /**
-     * Commit imported transactions to create real Transaction records
+     * Commit imported transactions to create real Transaction records.
+     *
+     * @param array<int, array{token:string, skip:bool}> $decisions
      */
-    public function commit(): bool
+    public function commit(array $decisions = []): bool
     {
         $this->bankStatementImport->refresh(); // Refresh to get latest status
 
@@ -33,13 +36,31 @@ readonly class StatementImportCommitter
         }
 
         try {
-            DB::transaction(function (): void {
+            return DB::transaction(function () use ($decisions): bool {
                 $importedTransactions = $this->bankStatementImport->importedTransactions()
                     ->committable()
                     ->lockForUpdate()  // Add row locking to prevent race conditions
                     ->get();
 
+                // Check again under the row lock. A charge may have appeared since review.
+                $matches = new DuplicateDetector($this->bankStatementImport->user_id)->ledgerMatches($importedTransactions);
+                if (array_diff_key($decisions, $matches)) {
+                    return false;
+                }
+
+                foreach ($matches as $id => $match) {
+                    if (($decisions[$id]['token'] ?? null) !== $match['token']) {
+                        return false;
+                    }
+                }
+
                 foreach ($importedTransactions as $importedTransaction) {
+                    if (isset($matches[$importedTransaction->id]) && $decisions[$importedTransaction->id]['skip']) {
+                        $importedTransaction->update(['is_duplicate' => true]);
+
+                        continue;
+                    }
+
                     // For credit cards, parser has already flipped signs for business logic,
                     // but Transaction table should store positive amounts for expenses
                     $amount = (float) $importedTransaction->amount;
@@ -81,9 +102,9 @@ readonly class StatementImportCommitter
 
                 // Clean up CSV file for GDPR compliance
                 $this->cleanupCsvFile();
-            });
 
-            return true;
+                return true;
+            });
         } catch (Exception $exception) {
             logger()->error('Failed to commit statement import', [
                 'import_id' => $this->bankStatementImport->id,

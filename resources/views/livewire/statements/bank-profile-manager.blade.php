@@ -1,6 +1,9 @@
 <div class="space-y-5">
     <x-page-header title="Bank profiles" description="Save the format for each bank or card statement so future imports are quicker.">
-        <button type="button" wire:click="showCreate" class="app-button-primary">+ New profile</button>
+        <x-slot:secondary>
+            <a href="{{ route('statements.import') }}" wire:navigate class="app-link inline-flex min-h-11 items-center pr-2 text-sm">← Back to import</a>
+        </x-slot:secondary>
+        <x-create-action label="New profile" wire:click="showCreate" />
     </x-page-header>
     @if (session('status'))
         <div class="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-800 dark:bg-emerald-900/20" data-action-feedback role="status">
@@ -14,19 +17,10 @@
         </div>
     @enderror
 
-    <div class="app-card overflow-hidden">
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-700">
-            <div>
-                <h2 class="text-base font-semibold text-zinc-900 dark:text-white">Bank profiles</h2>
-                <p class="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">Configure CSV parsing formats for different banks.</p>
-            </div>
-
-            <a href="{{ route('statements.import') }}" class="app-button-secondary">← Back to import</a>
-        </div>
-
-        <div class="p-4">
+    <div class="min-w-0 @container/profiles">
+        <div>
             @if ($profiles->count() > 0)
-                <div class="grid gap-3 lg:grid-cols-2">
+                <div class="grid grid-cols-1 gap-4 @min-[58rem]/profiles:grid-cols-2">
                     @foreach ($profiles as $profile)
                         @php
                             $columns = $profile->config['columns'] ?? [];
@@ -40,16 +34,16 @@
                             $hasHeader = $profile->config['has_header'] ?? true;
                         @endphp
 
-                        <div class="rounded-xl border border-app-border p-4 hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
-                            <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                        <div class="app-card @container/profile min-w-0 p-4">
+                            <div class="flex flex-col gap-3 @min-[27rem]/profile:flex-row @min-[27rem]/profile:items-start @min-[27rem]/profile:justify-between @min-[27rem]/profile:gap-4">
                                 <div class="min-w-0">
                                     <div class="flex flex-wrap items-center gap-2">
-                                        <h3 class="truncate font-medium text-zinc-900 dark:text-white">{{ $profile->name }}</h3>
+                                        <h3 class="min-w-0 [overflow-wrap:anywhere] font-semibold text-app-ink">{{ $profile->name }}</h3>
                                         <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {{ $profile->statement_type === 'credit_card' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' }}">
                                             {{ $profile->statement_type === 'credit_card' ? 'Credit Card' : 'Bank Statement' }}
                                         </span>
                                     </div>
-                                    <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
+                                    <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs app-muted">
                                         <span>{{ $hasHeader ? 'Header row' : 'No header row' }}</span>
                                         <span>{{ $hasAmountColumn ? 'Signed amount column' : 'Separate debit/credit columns' }}</span>
                                         <span>{{ $dateFormat }}</span>
@@ -59,37 +53,37 @@
                                 <div class="flex shrink-0 gap-3 text-xs">
                                     <button
                                         type="button"
-                                        wire:click="edit({{ $profile->id }})"
+                                        wire:click="edit({{ $profile->id }})" aria-label="Edit profile {{ $profile->name }}"
                                         class="app-row-action"
                                     >
                                         Edit
                                     </button>
                                     <flux:modal.trigger name="confirm-delete-profile-{{ $profile->id }}">
-                                        <button type="button" class="app-row-action app-row-action-danger">
+                                        <button type="button" aria-label="Delete profile {{ $profile->name }}" class="app-row-action app-row-action-danger">
                                             Delete
                                         </button>
                                     </flux:modal.trigger>
                                 </div>
                             </div>
 
-                            <div class="mt-4 grid gap-2 text-xs sm:grid-cols-3">
-                                <div class="rounded-md bg-zinc-50 px-3 py-2 dark:bg-zinc-800">
-                                    <div class="font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Date</div>
-                                    <div class="mt-0.5 text-zinc-900 dark:text-white">Column {{ $dateColumn }}</div>
+                            <div class="mt-4 grid grid-cols-1 gap-2 text-xs @min-[25rem]/profile:grid-cols-3">
+                                <div class="flex items-center justify-between gap-2 rounded-md bg-zinc-50 px-3 py-2 @min-[25rem]/profile:block dark:bg-zinc-800">
+                                    <div class="font-semibold uppercase tracking-wide app-muted">Date</div>
+                                    <div class="mt-0.5 text-app-ink">Column {{ $dateColumn }}</div>
                                 </div>
-                                <div class="rounded-md bg-zinc-50 px-3 py-2 dark:bg-zinc-800">
-                                    <div class="font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Description</div>
-                                    <div class="mt-0.5 text-zinc-900 dark:text-white">Column {{ $descriptionColumn }}</div>
+                                <div class="flex items-center justify-between gap-2 rounded-md bg-zinc-50 px-3 py-2 @min-[25rem]/profile:block dark:bg-zinc-800">
+                                    <div class="font-semibold uppercase tracking-wide app-muted">Description</div>
+                                    <div class="mt-0.5 text-app-ink">Column {{ $descriptionColumn }}</div>
                                 </div>
                                 @if ($hasAmountColumn)
-                                    <div class="rounded-md bg-zinc-50 px-3 py-2 dark:bg-zinc-800">
-                                        <div class="font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Amount</div>
-                                        <div class="mt-0.5 text-zinc-900 dark:text-white">Column {{ $amountColumn }}</div>
+                                    <div class="flex items-center justify-between gap-2 rounded-md bg-zinc-50 px-3 py-2 @min-[25rem]/profile:block dark:bg-zinc-800">
+                                        <div class="font-semibold uppercase tracking-wide app-muted">Amount</div>
+                                        <div class="mt-0.5 text-app-ink">Column {{ $amountColumn }}</div>
                                     </div>
                                 @else
-                                    <div class="rounded-md bg-zinc-50 px-3 py-2 dark:bg-zinc-800">
-                                        <div class="font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Debit/Credit</div>
-                                        <div class="mt-0.5 text-zinc-900 dark:text-white">Columns {{ $debitColumn }}/{{ $creditColumn }}</div>
+                                    <div class="flex items-center justify-between gap-2 rounded-md bg-zinc-50 px-3 py-2 @min-[25rem]/profile:block dark:bg-zinc-800">
+                                        <div class="font-semibold uppercase tracking-wide app-muted">Debit/Credit</div>
+                                        <div class="mt-0.5 text-app-ink">Columns {{ $debitColumn }}/{{ $creditColumn }}</div>
                                     </div>
                                 @endif
                             </div>
@@ -136,7 +130,7 @@
                         class="app-field mt-1.5 w-full"
                     >
                     @error('form.name') <p class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror
-                    <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">A short name for this statement format.</p>
+                    <p class="mt-1 text-xs app-muted">A short name for this statement format.</p>
                 </div>
 
                 <div>
@@ -146,7 +140,7 @@
                         <option value="credit_card">Credit Card Statement</option>
                     </select>
                     @error('form.statement_type') <p class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror
-                    <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Choose how positive and negative amounts should be interpreted.</p>
+                    <p class="mt-1 text-xs app-muted">Choose how positive and negative amounts should be interpreted.</p>
                 </div>
 
                 <div class="border-t border-app-border pt-4"><h3 class="font-semibold">Column mapping</h3><p class="mt-1 text-xs app-muted">Count columns from the left, starting at 1. Use the same order as your CSV file.</p></div>
@@ -160,7 +154,7 @@
                             class="app-field mt-1.5 w-full"
                         >
                         @error('form.date_column') <p class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror
-                        <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Column number for the transaction date.</p>
+                        <p class="mt-1 text-xs app-muted">Column number for the transaction date.</p>
                     </div>
 
                     <div>
@@ -172,7 +166,7 @@
                             class="app-field mt-1.5 w-full"
                         >
                         @error('form.description_column') <p class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror
-                        <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Column number for the transaction description.</p>
+                        <p class="mt-1 text-xs app-muted">Column number for the transaction description.</p>
                     </div>
                 </div>
 
@@ -188,7 +182,7 @@
                         <option value="d-m-Y">DD-MM-YYYY (e.g., 31-12-2025)</option>
                     </select>
                     @error('form.date_format') <p class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror
-                    <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Format of dates in the statement file.</p>
+                    <p class="mt-1 text-xs app-muted">Format of dates in the statement file.</p>
                 </div>
 
                 <div class="space-y-3 rounded-xl border border-app-border p-4">
@@ -201,7 +195,7 @@
                         >
                         <span class="text-sm font-medium text-gray-700 dark:text-zinc-300">CSV has a header row</span>
                     </label>
-                    <p class="text-xs text-zinc-500 dark:text-zinc-400">Turn off when the first row is already a transaction.</p>
+                    <p class="text-xs app-muted">Turn off when the first row is already a transaction.</p>
                 </div>
 
                 <div class="space-y-3 rounded-xl border border-app-border p-4">
@@ -214,7 +208,7 @@
                         >
                         <span class="text-sm font-medium text-gray-700 dark:text-zinc-300">CSV has separate debit and credit columns</span>
                     </label>
-                    <p class="text-xs text-zinc-500 dark:text-zinc-400">Use this when money in and money out are separate columns.</p>
+                    <p class="text-xs app-muted">Use this when money in and money out are separate columns.</p>
 
                     @if (! $hasSeparateColumns)
                         <div>
@@ -226,7 +220,7 @@
                                 class="app-field mt-1.5 w-full"
                             >
                             @error('form.amount_column') <p class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror
-                            <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Column number for signed +/- amounts.</p>
+                            <p class="mt-1 text-xs app-muted">Column number for signed +/- amounts.</p>
                         </div>
                     @else
                         <div class="grid gap-4 sm:grid-cols-2">
@@ -239,7 +233,7 @@
                                     class="app-field mt-1.5 w-full"
                                 >
                                 @error('form.debit_column') <p class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror
-                                <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Column number for money out.</p>
+                                <p class="mt-1 text-xs app-muted">Column number for money out.</p>
                             </div>
 
                             <div>
@@ -251,7 +245,7 @@
                                     class="app-field mt-1.5 w-full"
                                 >
                                 @error('form.credit_column') <p class="app-form-error" data-action-error role="alert">{{ $message }}</p> @enderror
-                                <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Column number for money in.</p>
+                                <p class="mt-1 text-xs app-muted">Column number for money in.</p>
                             </div>
                         </div>
                     @endif

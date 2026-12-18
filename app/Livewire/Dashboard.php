@@ -91,7 +91,7 @@ class Dashboard extends Component
         $recentTransactions = $future
             ? $transactions->sortBy('date')->take(5)->values()
             : Transaction::forUser($userId)
-                ->with('category')
+                ->with('category.parent')
                 ->whereYear('date', $this->periodYear)
                 ->whereMonth('date', $this->periodMonth)
                 ->whereDate('date', '<=', today())

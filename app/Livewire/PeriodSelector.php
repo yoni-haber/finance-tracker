@@ -23,6 +23,11 @@ class PeriodSelector extends Component
         $this->year = $period->year;
     }
 
+    public function today(): void
+    {
+        $this->applyPeriod(SelectedPeriod::current());
+    }
+
     public function previousMonth(): void
     {
         $currentPeriod = $this->currentPeriod();
@@ -63,6 +68,7 @@ class PeriodSelector extends Component
     public function render(): View
     {
         return view('livewire.period-selector', [
+            'isCurrent' => $this->currentPeriod()->isCurrentMonth(),
             'years' => $this->yearOptions(),
             'canGoPrevious' => !$this->currentPeriod()->isMinimum(),
             'canGoNext' => !$this->currentPeriod()->isMaximum(),

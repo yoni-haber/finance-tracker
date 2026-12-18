@@ -1,5 +1,6 @@
 import { installUiFeedback } from './ui-feedback';
-import './transactions';
+import { focusTransactionAmountOnOpen } from './transactions';
+import './ledger-navigation';
 
 let chartsPromise;
 
@@ -33,4 +34,18 @@ document.addEventListener('livewire:init', () => {
         renderBudgetChart(payload.budgetData);
         renderNetWorthChart(payload.netWorthData);
     });
+});
+
+document.addEventListener('keydown', event => {
+    if (event.key.toLowerCase() !== 'n' || event.defaultPrevented || event.repeat || event.isComposing
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+        || !(event.target instanceof Element) || event.target.isContentEditable || event.target.closest('input, select, textarea, [role="textbox"], [role="combobox"], [role="menu"], [role="listbox"]')
+        || document.querySelector('dialog[open], [popover]:popover-open')) return;
+
+    const action = document.querySelector('.app-page-header [aria-keyshortcuts="N"]');
+    if (!action || action.matches(':disabled, [aria-disabled="true"], [inert]') || !action.getClientRects().length) return;
+
+    event.preventDefault();
+    if (action.hasAttribute('data-new-transaction')) focusTransactionAmountOnOpen();
+    action.click();
 });

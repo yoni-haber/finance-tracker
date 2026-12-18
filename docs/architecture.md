@@ -57,6 +57,9 @@ handles display formatting. Never use raw float arithmetic for financial totals.
 Net-worth snapshots follow the same boundary: Livewire keeps amount inputs as
 decimal strings, totals them in pennies, then persists decimal strings. History is
 paginated in groups of 25 with line items eager-loaded for the visible page.
+New snapshots always insert a row. A date conflict offers a way to open the
+existing snapshot explicitly. Saving includes completed inline rows and rejects
+incomplete rows and empty snapshots.
 
 Composite indexes support the period-based budget lookup and the line-item type
 lookup used by the paginated net-worth screen.
@@ -113,9 +116,8 @@ Settings pages use [Volt](https://livewire.laravel.com/docs/volt) single-file co
 
 ## Global Selected Period
 
-The Dashboard, Transactions, and Budgets screens all view data for a single
-month. Rather than a per-page filter, the chosen month/year is a **global,
-per-user selection** so it stays consistent as the user moves between pages.
+Dashboard, Transactions, Budgets and Reports share the selected month and year.
+Reports uses that month as the end of its chart range.
 
 - **Storage:** persisted on the `users` table via `selected_month` /
   `selected_year` (nullable). `User::selectedPeriod()` returns a
@@ -126,9 +128,10 @@ per-user selection** so it stays consistent as the user moves between pages.
 - **Boundaries:** previous/next navigation stops at January 2000 and December
   2100. The corresponding control is disabled at each limit, and the component
   neither persists nor broadcasts an out-of-range period.
-- **Picker:** `App\Livewire\PeriodSelector` is rendered in the page header only on
-  Dashboard, Transactions, and Budgets, the three screens that consume the
-  global period. On change it persists to the user and dispatches a
+- **Picker** — The shared `x-page-header` keeps the title on the left and the
+  primary action on the right. On Dashboard, Transactions, Budgets and Reports,
+  `App\Livewire\PeriodSelector` starts a second row directly below the title.
+  On change it persists the global period to the user and dispatches a
   `period-changed` event carrying `{ month, year }`.
 - **Consumers:** screen components `use` the
   `App\Livewire\Concerns\InteractsWithSelectedPeriod` trait, which exposes public
@@ -138,7 +141,7 @@ per-user selection** so it stays consistent as the user moves between pages.
   `period-changed` payloads are client-controlled, the listener clamps them.
 - **Form defaults:** the selected period also seeds create forms — a new
   transaction's date defaults to today (current month) or the 1st of the selected
-  month, and a new budget's month/year default to the selected period.
+  month. History and all-dates views default to today. A budget defaults to the selected period.
 
 Note: `SelectedPeriod` is month + year only. A component's own `mount()` runs
 **before** trait mount hooks, so resolve the period via `selectedPeriod()`, which
@@ -187,25 +190,38 @@ With an empty search, **All recorded dates** instead lists saved entries across
 all dates, showing each recurring series once without expanding its schedule.
 
 A non-empty search matches descriptions, category names (including parents) or
-an exact amount. **All history** searches through today by default. Selecting
-the month in **Search in** (`within=month`) includes scheduled entries up to the
-end of that month and limits recurring expansion to that month. Changing the
-search range preserves the query, category, direction and import filters.
+an exact amount. A minus sign restricts amount matches to expenses and a plus
+sign restricts them to income. Search defaults to the displayed month, including
+scheduled entries through month-end. **History to today** (within=history)
+expands earlier occurrences through today. This is the default search in
+**All recorded dates**. Moving the month picker resumes monthly search while
+preserving the query, category, direction and import filters. **View saved
+entry** clears filters and opens the saved month.
 `TransactionManager` uses `projectOccurrencesForRange()` to respect skipped
 dates, end dates and anchored calendar rules. Results are paginated 20 at a
 time, newest first.
 
-In search results, **Edit series** changes the original recurring transaction;
-**Delete occurrence** skips only the displayed date. In **All recorded dates**,
+Dated edits default to **This occurrence only**. The original schedule skips
+that date and an independent entry replaces it. **This and future dates**
+ends the earlier series, starts a new one and moves later exceptions in one
+database transaction. A split on a shortened month retains the original day
+unless the user changes the date or frequency. **Entire series** edits the
+original schedule. **Delete occurrence** skips only the displayed date. In **All recorded dates**,
 **Delete series** removes the whole series. Clearing search returns to the
-previously chosen view scope.
+previously chosen view scope. Switching the search to the selected month
+also restores the monthly ledger, keeping the query and filters. A new entry
+defaults to today in history or the current month and the first of the month
+in other monthly views. Filtered totals show savings transfers separately
+so that the ledger reconciles without counting transfers as spending.
 
-Pressing **N** outside an input or open dialog activates **New transaction**
-on the dashboard and ledger. A new entry inherits compatible category and
-direction filters. The form offers up to three categories from the user's
-saved transactions of the same direction. Matching descriptions (ignoring
-case and surrounding spaces) take priority over frequency. Choosing a
-suggestion is optional.
+The shared `x-create-action` in the page header registers the **N** shortcut.
+The shortcut opens a new transaction on Dashboard and Transactions, and starts
+a budget, category, snapshot, payment plan or bank profile on its own page.
+It ignores typing, modifier keys, menus and open dialogs. A new transaction
+inherits compatible category and direction filters. The form offers up to
+three categories from the user's saved transactions of the same direction.
+Matching descriptions (ignoring case and surrounding spaces) take priority
+over frequency. Choosing a suggestion is optional.
 
 ## Charts and Accessible Data
 
@@ -219,6 +235,22 @@ in the selected range, with a shared data table. Summary cards show spending,
 investing and savings as rounded whole percentages of total income for the
 selected range and transaction mode. When income is zero or negative, the cards
 show "No income for a rate" instead of a percentage.
+
+### Financial colours
+
+The views and charts share the finance colours in `resources/css/app.css`.
+Use `data-finance` with `income`, `spending`, `invested` or `savings` to
+match the chart series. The ledger and recent activity use the category's
+effective treatment, so a child of an investment category stays blue. A
+savings transfer stays lavender even though cash flow excludes it. Both
+projected and actual savings use lavender, with coral for a shortfall.
+
+For comparisons, green means a change improved the balance and coral means
+it reduced the balance. A decrease in liabilities keeps its minus sign and
+appears green. Changes in investment contributions use blue in both the
+monthly summary and the comparison table because a decrease does not imply
+a loss. Unchanged amounts stay grey. Each comparison row uses its
+series colour. Category changes use signed amounts without background bars.
 
 ## Model Query Scopes
 
@@ -292,10 +324,38 @@ first cutoff. The dashboard ranks spending overruns ahead of projected overruns,
 then limits at or above 80% usage. Missed investment goals appear only after
 month-end. Budget totals cover budgeted categories only.
 
-Reports default to the month-end projection. Switching to actuals applies the
-through-today cutoff to cash flow, category comparisons and budget performance.
-The separate recorded-only option uses saved entries without expanding recurrence
-rules. Net worth always uses snapshots through today.
+## Report comparisons
+
+`ReportsHub` loads the selected month and the previous twelve calendar months in one
+range request through `TransactionReport`. The selected range limits the chart,
+range totals and budget performance. The monthly summary, comparison table,
+category changes and rolling averages use the longer history.
+
+- Projected month-end includes scheduled occurrences through month-end.
+- Actual to date is available for the current month and includes occurrences through today. `ReportComparison` limits
+  the previous month or the same month last year to the matching day, clamped
+  to month-end. Historical chart points and completed months stay intact.
+- Recorded entries only includes saved rows for each month without expanding
+  recurrence rules.
+
+Year-on-year comparison is available when the matching period has entries.
+The 3, 6 and 12 month spending averages use completed calendar months with
+entries. A month containing income alone contributes zero spending. An empty
+month leaves a gap in the chart and is excluded from the average.
+
+Cash flow chart points and table amounts open the same read-only breakdown.
+Category amounts use the comparison dates and group children under their
+parent. Each breakdown reloads the selected month for the authenticated user
+in the active mode. `MonthlyFlow` classifies entries for both totals and
+breakdowns. Savings equal income less spending and investments, so transfers
+to savings are excluded.
+
+`NetWorthSummary` compares the latest snapshot through today with the last
+snapshot in the preceding calendar month. If that month has no entry, it
+uses the previous available snapshot, even outside the chart range. Both
+pages show the actual comparison date. Assets, liabilities and net worth
+each show a signed amount and a percentage when their own baseline is
+positive. A zero or negative baseline shows only the amount.
 
 ## Upcoming Payments
 
@@ -315,8 +375,10 @@ overdue plans. Upcoming Payments has a compact desktop table, mobile list and an
 same page. Editing a name, note or amount preserves the schedule; changing the next
 due date or repeat choice starts a new schedule. The dashboard shows the next
 three occurrences just below the monthly summary, regardless of the selected
-reporting period. Plans never create transactions or contribute to transaction,
-report or budget actuals. Users record actual payments separately in Transactions.
+reporting period. **Mark done** only advances a plan. **Actions → Record transaction**
+asks for an amount, payment date and optional category. The confirmed action
+locks the plan, checks the expected due date, records one expense and advances
+the plan together. Only **Mark done** offers Undo.
 
 The Transactions editor continues to support quarterly recurring recorded
 transactions, including optional end dates and generated occurrence previews.

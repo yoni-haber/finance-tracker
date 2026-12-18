@@ -7,7 +7,11 @@ namespace App\Support\BankStatement;
 use App\Models\ImportedTransaction;
 use App\Models\Transaction;
 use App\Support\BankStatementConfig;
+use App\Support\Money;
+use App\Support\TransactionReport;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 readonly class DuplicateDetector
 {
@@ -56,47 +60,63 @@ readonly class DuplicateDetector
      */
     private function isDuplicate(string $hash): bool
     {
-        // Check against existing committed transactions
-        $existsInTransactions = Transaction::where('user_id', $this->userId)
-            ->where('hash', $hash)
-            ->exists();
-
-        if ($existsInTransactions) {
-            return true;
-        }
-
-        // Check against previously imported transactions (by current or original hash)
-        return ImportedTransaction::whereHas('bankStatementImport', function ($query): void {
-            $query->where('user_id', $this->userId);
-        })
-            ->where(function ($query) use ($hash): void {
-                $query->where('hash', $hash)->orWhere('original_hash', $hash);
-            })
-            ->exists();
+        return $this->isDuplicateExcluding($hash);
     }
 
     public function isDuplicateExcluding(string $hash, ?int $excludeImportedTransactionId = null): bool
     {
-        // Existing committed transactions
-        $existsInTransactions = Transaction::where('user_id', $this->userId)
-            ->where('hash', $hash)
-            ->exists();
-
-        if ($existsInTransactions) {
+        if (Transaction::forUser($this->userId)->where('hash', $hash)->exists()) {
             return true;
         }
 
-        // Imported transactions (exclude current one, check both hash and original_hash)
-        $query = ImportedTransaction::whereHas('bankStatementImport', function ($query): void {
-            $query->where('user_id', $this->userId);
-        })->where(function ($query) use ($hash): void {
-            $query->where('hash', $hash)->orWhere('original_hash', $hash);
-        });
+        // Siblings in this file remain possible matches, including after inline edits.
+        $importId = $excludeImportedTransactionId === null ? null
+            : ImportedTransaction::whereKey($excludeImportedTransactionId)->value('import_id');
 
-        if ($excludeImportedTransactionId !== null) {
-            $query->where('id', '!=', $excludeImportedTransactionId);
+        return ImportedTransaction::whereHas('bankStatementImport', fn ($query) => $query->where('user_id', $this->userId))
+            ->when($importId, fn ($query) => $query->where('import_id', '!=', $importId))
+            ->where(fn ($query) => $query->where('hash', $hash)->orWhere('original_hash', $hash))
+            ->exists();
+    }
+
+    /**
+     * Match the same dated charges the ledger displays, including schedule exceptions.
+     * These need a human decision because two identical purchases can be genuine.
+     *
+     * @param Collection<int, ImportedTransaction> $rows
+     * @return array<int, array{token:string, recurring:bool}>
+     */
+    public function ledgerMatches(Collection $rows): array
+    {
+        $pending = $rows->where('is_duplicate', false);
+        if ($pending->isEmpty()) {
+            return [];
         }
 
-        return $query->exists();
+        $ledger = TransactionReport::projectedForRange($this->userId, $pending->min('date'), $pending->max('date'));
+        $index = [];
+        foreach ($ledger as $entry) {
+            $amount = Money::normalize($entry->amount);
+            if ($entry->type === Transaction::TYPE_EXPENSE) {
+                $amount = -$amount;
+            }
+            $key = $this->matchKey($entry->date, $amount, (string) $entry->description);
+            $index[$key] = ['token' => $entry->id . '-' . $key, 'recurring' => $entry->is_recurring];
+        }
+
+        $matches = [];
+        foreach ($pending as $row) {
+            $key = $this->matchKey($row->date, Money::normalize($row->amount), $row->description);
+            if (isset($index[$key])) {
+                $matches[$row->id] = $index[$key];
+            }
+        }
+
+        return $matches;
+    }
+
+    private function matchKey(Carbon $date, int $pennies, string $description): string
+    {
+        return hash('sha256', $date->toDateString() . '|' . $pennies . '|' . Str::squish(Str::upper($description)));
     }
 }

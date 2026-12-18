@@ -6,7 +6,9 @@ namespace App\Livewire\NetWorth;
 
 use App\Models\NetWorthEntry;
 use App\Support\Money;
+use App\Support\NetWorthSummary;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Computed;
@@ -52,6 +54,8 @@ class NetWorthTracker extends Component
 
     public ?int $editingLiabilityIndex = null;
 
+    public ?int $conflictingEntryId = null;
+
     public ?int $entryId = null;
 
     public ?string $copiedFromDate = null;
@@ -67,11 +71,7 @@ class NetWorthTracker extends Component
 
     public function render(): View
     {
-        $latestEntry = NetWorthEntry::where('user_id', Auth::id())
-            ->whereDate('date', '<=', today())
-            ->orderByDesc('date')
-            ->orderByDesc('id')
-            ->first();
+        $summary = NetWorthSummary::forUser((int) Auth::id());
 
         $entries = NetWorthEntry::where('user_id', Auth::id())
             ->with('lineItems')
@@ -80,12 +80,22 @@ class NetWorthTracker extends Component
 
         return view('livewire.net-worth.tracker', [
             'entries' => $entries,
-            'latestEntry' => $latestEntry,
+            'latestEntry' => $summary['latest'],
+            'snapshotChange' => $summary['change'],
         ]);
     }
 
     public function save(): void
     {
+        $this->conflictingEntryId = null;
+        // A completed inline row belongs to this save, even if Add was not clicked.
+        if ($this->newAssetCategory !== '' || $this->newAssetAmount !== '') {
+            $this->addAssetLine();
+        }
+        if ($this->newLiabilityCategory !== '' || $this->newLiabilityAmount !== '') {
+            $this->addLiabilityLine();
+        }
+
         $validated = $this->validate(
             array_merge(
                 $this->rules(),
@@ -98,18 +108,14 @@ class NetWorthTracker extends Component
             ],
         );
 
-        if ($this->copiedFromDate !== null && !$this->entryId) {
-            if ($validated['date'] <= $this->copiedFromDate) {
-                $this->addError('save', 'Choose a date after the snapshot you copied.');
+        if ($this->copiedFromDate !== null && $validated['date'] <= $this->copiedFromDate) {
+            $this->addError('save', 'Choose a date after the snapshot you copied.');
 
-                return;
-            }
+            return;
+        }
 
-            if (NetWorthEntry::where('user_id', Auth::id())->where('date', $validated['date'])->exists()) {
-                $this->addError('save', 'A snapshot already exists on this date. Edit that snapshot or choose another date.');
-
-                return;
-            }
+        if ($this->dateOccupied($validated['date'])) {
+            return;
         }
 
         $assetTotalPennies = $this->sumLines($validated['assetLines']);
@@ -123,16 +129,6 @@ class NetWorthTracker extends Component
             'net_worth' => Money::fromPennies($assetTotalPennies - $liabilityTotalPennies),
         ];
 
-        if (!$this->entryId) {
-            $existingEntry = NetWorthEntry::where('user_id', Auth::id())
-                ->whereDate('date', $data['date'])
-                ->first();
-
-            if ($existingEntry) {
-                $this->entryId = $existingEntry->id;
-            }
-        }
-
         $entry = null;
 
         if ($this->entryId) {
@@ -145,22 +141,57 @@ class NetWorthTracker extends Component
             }
         }
 
-        DB::transaction(function () use (&$entry, $data, $validated): void {
-            if ($entry) {
-                $entry->update($data);
-            } else {
-                $entry = NetWorthEntry::create($data);
-                $this->entryId = $entry->id;
+        if (!$validated['assetLines'] && !$validated['liabilityLines']) {
+            $this->addError('save', 'Add at least one asset or liability before saving.');
+
+            return;
+        }
+
+        try {
+            DB::transaction(function () use ($entry, $data, $validated): void {
+                if ($entry) {
+                    $entry->update($data);
+                } else {
+                    $entry = NetWorthEntry::create($data);
+                }
+
+                $this->syncLineItems($entry, $validated['assetLines'], 'asset');
+                $this->syncLineItems($entry, $validated['liabilityLines'], 'liability');
+            });
+        } catch (UniqueConstraintViolationException $exception) {
+            if (!$this->dateOccupied($validated['date'])) {
+                throw $exception;
             }
 
-            $this->syncLineItems($entry, $validated['assetLines'], 'asset');
-            $this->syncLineItems($entry, $validated['liabilityLines'], 'liability');
-        });
+            return;
+        }
 
         $this->resetForm();
         $this->resetPage();
         session()->flash('status', 'Net worth entry saved.');
         $this->dispatch('close-networth-modal');
+    }
+
+    private function dateOccupied(string $date): bool
+    {
+        $this->conflictingEntryId = NetWorthEntry::where('user_id', Auth::id())
+            ->whereDate('date', $date)
+            ->when($this->entryId, fn ($query) => $query->whereKeyNot($this->entryId))
+            ->value('id');
+
+        if ($this->conflictingEntryId === null) {
+            return false;
+        }
+
+        $this->addError('save', 'A snapshot already exists on this date. Edit that snapshot or choose another date.');
+
+        return true;
+    }
+
+    public function updatedDate(): void
+    {
+        $this->conflictingEntryId = null;
+        $this->resetValidation('save');
     }
 
     public function openModal(): void
@@ -200,9 +231,7 @@ class NetWorthTracker extends Component
     {
         $entry = NetWorthEntry::where('user_id', Auth::id())->with('lineItems')->findOrFail($entryId);
 
-        $this->resetValidation();
-
-        $this->copiedFromDate = null;
+        $this->resetForm();
         $this->entryId = $entry->id;
         $this->date = $entry->date->toDateString();
         $this->fillLinesFromEntry($entry);
@@ -297,6 +326,7 @@ class NetWorthTracker extends Component
 
     public function resetForm(): void
     {
+        $this->conflictingEntryId = null;
         $this->entryId = null;
         $this->copiedFromDate = null;
         $this->assetLines = [];

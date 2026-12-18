@@ -51,6 +51,13 @@ class Money
         return '£' . self::formatPennies(self::normalize($amount));
     }
 
+    public static function displayPennies(int $pennies, bool $showPlus = false): string
+    {
+        $sign = $pennies < 0 ? '−' : ($showPlus && $pennies > 0 ? '+' : '');
+
+        return $sign . '£' . self::formatPennies(abs($pennies));
+    }
+
     public static function formatPennies(int $pennies): string
     {
         $decimal = self::fromPennies($pennies);
