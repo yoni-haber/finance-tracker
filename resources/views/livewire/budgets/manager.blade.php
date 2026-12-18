@@ -1,6 +1,6 @@
 <div class="space-y-3 sm:space-y-5">
     <x-page-header title="Budgets" period-key="budgets">
-        <button type="button" wire:click="openModal" class="app-button-primary">+ New budget</button>
+        <x-create-action label="New budget" wire:click="openModal" />
     </x-page-header>
     <div class="grid gap-3 min-[54rem]:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
         @foreach ([

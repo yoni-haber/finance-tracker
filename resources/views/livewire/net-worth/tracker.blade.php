@@ -1,6 +1,6 @@
 <div class="space-y-5">
     <x-page-header title="Net worth">
-        <button type="button" wire:click="openModal" class="app-button-primary">+ New snapshot</button>
+        <x-create-action label="New snapshot" wire:click="openModal" />
     </x-page-header>
     <section aria-labelledby="latest-snapshot-heading" class="space-y-2">
         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">

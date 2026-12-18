@@ -214,12 +214,14 @@ defaults to today in history or the current month and the first of the month
 in other monthly views. Filtered totals show savings transfers separately
 so that the ledger reconciles without counting transfers as spending.
 
-Pressing **N** outside an input or open dialog activates **New transaction**
-on the dashboard and ledger. A new entry inherits compatible category and
-direction filters. The form offers up to three categories from the user's
-saved transactions of the same direction. Matching descriptions (ignoring
-case and surrounding spaces) take priority over frequency. Choosing a
-suggestion is optional.
+The shared `x-create-action` in the page header registers the **N** shortcut.
+The shortcut opens a new transaction on Dashboard and Transactions, and starts
+a budget, category, snapshot, payment plan or bank profile on its own page.
+It ignores typing, modifier keys, menus and open dialogs. A new transaction
+inherits compatible category and direction filters. The form offers up to
+three categories from the user's saved transactions of the same direction.
+Matching descriptions (ignoring case and surrounding spaces) take priority
+over frequency. Choosing a suggestion is optional.
 
 ## Charts and Accessible Data
 
@@ -373,7 +375,7 @@ overdue plans. Upcoming Payments has a compact desktop table, mobile list and an
 same page. Editing a name, note or amount preserves the schedule; changing the next
 due date or repeat choice starts a new schedule. The dashboard shows the next
 three occurrences just below the monthly summary, regardless of the selected
-reporting period. **Mark done** only advances a plan. **Record transaction**
+reporting period. **Mark done** only advances a plan. **Actions → Record transaction**
 asks for an amount, payment date and optional category. The confirmed action
 locks the plan, checks the expected due date, records one expense and advances
 the plan together. Only **Mark done** offers Undo.

@@ -3,7 +3,7 @@
         <x-slot:secondary>
             <a href="{{ route('statements.import') }}" wire:navigate class="app-link inline-flex min-h-11 items-center pr-2 text-sm">← Back to import</a>
         </x-slot:secondary>
-        <button type="button" wire:click="showCreate" class="app-button-primary">+ New profile</button>
+        <x-create-action label="New profile" wire:click="showCreate" />
     </x-page-header>
     @if (session('status'))
         <div class="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-800 dark:bg-emerald-900/20" data-action-feedback role="status">

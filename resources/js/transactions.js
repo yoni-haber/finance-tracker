@@ -29,16 +29,6 @@ document.addEventListener('alpine:init', () => {
     window.Alpine.data('transactionForm', transactionForm);
 });
 
-document.addEventListener('keydown', event => {
-    if (event.key !== 'n' || event.defaultPrevented || event.repeat || event.isComposing
-        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-        || event.target.isContentEditable || event.target.closest('input, select, textarea, [role="textbox"], [role="menu"]')
-        || document.querySelector('dialog[open], [popover]:popover-open')) return;
-
-    const button = document.querySelector('[data-new-transaction]');
-    if (button) {
-        event.preventDefault();
-        focusAmount = matchMedia('(pointer: fine)').matches;
-        button.click();
-    }
-});
+export function focusTransactionAmountOnOpen() {
+    focusAmount = matchMedia('(pointer: fine)').matches;
+}

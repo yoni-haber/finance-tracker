@@ -1,6 +1,8 @@
 <div class="space-y-5 sm:space-y-7">
-    <x-page-header title="Upcoming Payments" description="Mark done updates the reminder. Record transaction also adds an expense.">
-        <button type="button" wire:click="openCreate" class="app-button-primary" aria-label="Add payment"><span>+ Add<span class="@max-[24rem]/page-header:sr-only"> payment</span></span></button>
+    <x-page-header title="Upcoming Payments" description="Mark done updates the reminder. To add an expense too, choose Record transaction from Actions.">
+        <x-create-action label="Add payment" wire:click="openCreate">
+            <span>+ Add<span class="@max-[24rem]/page-header:sr-only"> payment</span></span>
+        </x-create-action>
     </x-page-header>
 
     @if ($status !== '' || session()->has('status'))
@@ -27,11 +29,11 @@
                     <thead class="bg-zinc-50 dark:bg-zinc-800">
                         <tr>
                             <th scope="col" class="w-36 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide app-muted">Due date</th>
-                            <th scope="col" class="w-40 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide app-muted">Payment</th>
+                            <th scope="col" class="w-48 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide app-muted">Payment</th>
                             <th scope="col" class="hidden w-24 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide app-muted xl:table-cell">Repeat</th>
                             <th scope="col" class="w-28 px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide app-muted">Amount</th>
                             <th scope="col" class="hidden px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide app-muted xl:table-cell">Note</th>
-                            <th scope="col" class="w-64 px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide app-muted">Actions</th>
+                            <th scope="col" class="w-52 px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide app-muted">Actions</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -44,13 +46,7 @@
                                 <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums text-finance-negative">{{ \App\Support\Money::format($payment->amount) }}</td>
                                 <td class="hidden px-3 py-2 text-xs app-muted xl:table-cell"><span class="line-clamp-2 break-words leading-4" title="{{ $payment->note }}">{{ $payment->note ?: '—' }}</span></td>
                                 <td class="whitespace-nowrap px-3 py-2 text-right">
-                                    <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                                        @if ($isNext)
-                                            <button type="button" wire:click="markDone({{ $payment->id }}, '{{ $due->toDateString() }}')" wire:loading.attr="disabled" class="app-button-primary px-3 text-xs">Mark done <span class="sr-only">{{ $payment->name }} due {{ $due->format('j M Y') }}</span></button>
-                                            <button type="button" wire:click="openRecord({{ $payment->id }}, '{{ $due->toDateString() }}')" wire:loading.attr="disabled" class="app-link min-h-11 text-sm">Record transaction <span class="sr-only">for {{ $payment->name }}</span></button>
-                                        @endif
-                                        <x-payment-plan-actions :payment="$payment" />
-                                    </div>
+                                    <x-payment-plan-actions :payment="$payment" :due="$due" :is-next="$isNext" />
                                 </td>
                             </tr>
                         @endforeach
@@ -69,15 +65,7 @@
                             <p class="shrink-0 text-sm font-semibold tabular-nums text-finance-negative">{{ \App\Support\Money::format($payment->amount) }}</p>
                         </div>
                         <p class="mt-1 text-xs"><time datetime="{{ $due->toDateString() }}">{{ $due->format('j M Y') }}</time><span class="mx-1 app-muted" aria-hidden="true">·</span>{{ $payment->frequencyLabel() }}<span class="mx-1 app-muted" aria-hidden="true">·</span><span class="font-medium {{ $due->isBefore(today()) ? 'text-finance-negative' : ($due->isToday() ? 'text-finance-warning' : 'text-finance-positive') }}">{{ $payment->dueLabel($due) }}</span></p>
-                        <div class="mt-2 flex flex-col items-start gap-1 text-sm sm:flex-row sm:items-center sm:justify-between">
-                            @if ($isNext)
-                                <div class="flex flex-wrap items-center gap-x-4">
-                                    <button type="button" wire:click="markDone({{ $payment->id }}, '{{ $due->toDateString() }}')" wire:loading.attr="disabled" class="app-button-primary px-3 text-xs">Mark done <span class="sr-only">{{ $payment->name }} due {{ $due->format('j M Y') }}</span></button>
-                                    <button type="button" wire:click="openRecord({{ $payment->id }}, '{{ $due->toDateString() }}')" wire:loading.attr="disabled" class="app-link min-h-11 text-sm">Record transaction <span class="sr-only">for {{ $payment->name }}</span></button>
-                                </div>
-                            @endif
-                            <x-payment-plan-actions :payment="$payment" />
-                        </div>
+                        <div class="mt-2"><x-payment-plan-actions :payment="$payment" :due="$due" :is-next="$isNext" /></div>
                     </article>
                 @endforeach
             </div>

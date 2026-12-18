@@ -1,6 +1,6 @@
 <div class="space-y-4">
     <x-page-header title="Transactions" period-key="transactions">
-        <button type="button" wire:click="openModal" class="app-button-primary" data-new-transaction aria-keyshortcuts="N" title="New transaction (N)">+ New transaction</button>
+        <x-create-action label="New transaction" wire:click="openModal" data-new-transaction />
     </x-page-header>
     @php
         $hasSavedEntry = $savedDate && $savedTransactionId && $status === 'Transaction saved successfully.';

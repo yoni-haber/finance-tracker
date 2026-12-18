@@ -4,7 +4,8 @@ A personal budgeting and finance dashboard. Record transactions, organise them i
 
 ## Features
 
-- **Transactions:** Press **N** on the dashboard or transactions page to start an entry. New entries use compatible filters as defaults and offer frequent categories and suggestions from past descriptions. Search the selected month including scheduled entries, or all history through today. Edit just one occurrence, this and future occurrences or an entire recurring series.
+- **Keyboard shortcut** — Press **N** for the current page’s create action. It starts a transaction on Dashboard and Transactions, a budget on Budgets, a category on Categories, a snapshot on Net worth, a plan on Upcoming Payments or a profile on Bank profiles. It stays inactive while typing or using a dialog.
+- **Transactions:** New entries use compatible filters as defaults and offer frequent categories and suggestions from past descriptions. Search the selected month including scheduled entries, or all history through today. Edit just one occurrence, this and future occurrences or an entire recurring series.
 - **Categories:** Organise transactions with a two-level hierarchy (parent → subcategory), split by income and expense types
 - **Budgets:** Create your first category inside the budget form. Filter budgets while retaining monthly totals. Compare spending and investments to date with month-end projections. The dashboard flags spending limits that scheduled transactions will exceed
 - **Net worth tracking:** Record one snapshot per day with itemised assets and liabilities. Open an existing snapshot to change it.

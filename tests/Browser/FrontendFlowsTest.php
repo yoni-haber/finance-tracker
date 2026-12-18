@@ -145,7 +145,7 @@ it('keeps page actions beside the title and the shared snapshot date above the f
         ['date' => today(), 'type' => 'expense', 'description' => 'Pension', 'amount' => 120, 'category_id' => $fund->id],
         ['date' => today(), 'type' => 'expense', 'description' => 'Reserve', 'amount' => 250, 'category_id' => $saving->id],
     ]);
-    $user->plannedPayments()->create(['name' => 'Renewal', 'amount' => 42, 'first_due_on' => today(), 'frequency' => 'once']);
+    $user->plannedPayments()->create(['name' => 'Renewal', 'amount' => 42, 'first_due_on' => today(), 'frequency' => 'quarterly']);
     $page = loginForBrowserTest($user)->resize($width, 900);
     $page->script('window.Flux.appearance = "dark"');
     $page->assertSee('£3,325.00')->assertVisible('[aria-label="Monthly summary"].finance-panel')
@@ -161,6 +161,9 @@ it('keeps page actions beside the title and the shared snapshot date above the f
     foreach (['dashboard', 'transactions', 'budgets', 'reports', 'categories', 'net-worth'] as $route) {
         if ($route !== 'dashboard') {
             $page->navigate('/' . $route);
+        }
+        if ($route === 'dashboard' || $route === 'transactions') {
+            $page->assertSeeIn('header [data-new-transaction]', '+ New transaction');
         }
         if ($route !== 'reports') {
             $page->assertVisible('header .app-button-primary')
@@ -209,6 +212,20 @@ it('keeps page actions beside the title and the shared snapshot date above the f
                             limits.every(limit => Number(getComputedStyle(limit).fontWeight) >= 500);
                     })()
                     JS, true);
+        } elseif ($route === 'reports') {
+            $page->assertScript(<<<'JS'
+                (() => {
+                    const header = document.querySelector('.app-page-header');
+                    const title = header.querySelector('h1').getBoundingClientRect();
+                    const month = header.querySelector('[aria-label="Month"]').getBoundingClientRect();
+                    const range = header.querySelector('#report-range').getBoundingClientRect();
+                    const mode = header.querySelector('#report-mode').getBoundingClientRect();
+                    if (innerWidth < 640) return range.top > month.bottom && mode.top > month.bottom;
+                    const aligned = field => Math.abs(field.top + field.height / 2 - title.top - title.height / 2) < 2;
+                    return aligned(range) && aligned(mode) && range.left > title.right + 12 &&
+                        Math.abs(mode.right - header.getBoundingClientRect().right) < 2;
+                })()
+                JS, true);
         } elseif ($route === 'categories') {
             $page->assertSeeIn('.finance-tag[data-finance="savings"]', 'Saving');
         }
@@ -229,7 +246,18 @@ it('keeps page actions beside the title and the shared snapshot date above the f
     }
     $page->navigate('/upcoming-payments')->assertSee('Renewal')->assertSee('£42.00')
         ->assertScript('document.documentElement.scrollWidth <= window.innerWidth', true)
-        ->screenshot(filename: 'upcoming-' . $width)->assertNoJavaScriptErrors();
+        ->assertScript(<<<'JS'
+            (() => {
+                const bars = [...document.querySelectorAll('[data-payment-actions]')].filter(bar => bar.offsetWidth);
+                const menus = bars.map(bar => bar.querySelector('[data-payment-menu]').getBoundingClientRect());
+                return bars.length > 1 && bars.every(bar => bar.offsetHeight === bars[0].offsetHeight) &&
+                    menus.every(menu => menu.right === menus[0].right);
+            })()
+            JS, true)
+        ->screenshot(filename: 'upcoming-' . $width)
+        ->click($width === 1440 ? 'tbody tr:first-child [data-payment-menu]' : 'article:first-child [data-payment-menu]')
+        ->click('[role="menuitem"]:visible:has-text("Record transaction")')->assertVisible('#paid-amount')
+        ->assertNoJavaScriptErrors();
 })->with([1440, 390]);
 
 it('saves and clears one dashboard notepad without refreshing charts', function (): void {
@@ -315,7 +343,8 @@ it('keeps transaction fields at least 16px in both orientations to prevent iPhon
     $user = User::factory()->withoutTwoFactor()->create();
     $webpage = loginForBrowserTest($user)
         ->resize(402, 874)
-        ->click('New transaction')
+        ->assertSeeIn('[data-new-transaction]', '+ New transaction')
+        ->click('[data-new-transaction]')
         ->assertVisible('#transaction-amount')
         ->click('Repeat this transaction')
         ->assertVisible('#transaction-frequency')
@@ -340,7 +369,8 @@ it('keeps transaction fields at least 16px in both orientations to prevent iPhon
 it('shows focused validation and saves a transaction from its modal', function (): void {
     $user = User::factory()->withoutTwoFactor()->create();
     $webpage = loginForBrowserTest($user)
-        ->click('New transaction')
+        ->assertSeeIn('[data-new-transaction]', '+ New transaction')
+        ->click('[data-new-transaction]')
         ->assertPathIs('/transactions')
         ->assertVisible('dialog[open]');
 
@@ -364,6 +394,27 @@ it('opens a new transaction from the dashboard shortcut', function (): void {
         ->assertPathIs('/transactions')->assertVisible('#transaction-amount')
         ->assertScript('document.activeElement.id', 'transaction-amount')
         ->assertNoJavaScriptErrors();
+});
+
+it('uses N for the current page create action and leaves an open form alone', function (): void {
+    $page = loginForBrowserTest(User::factory()->withoutTwoFactor()->create());
+    foreach ([
+        '/budgets' => '#budget-amount',
+        '/categories' => '#category-name',
+        '/net-worth' => '#networth-snapshot-date',
+        '/upcoming-payments' => '#plan-name',
+        '/statements/bank-profiles' => '#profile-name',
+    ] as $route => $field) {
+        $page->navigate($route)
+            ->keys('header [aria-keyshortcuts="N"]', 'n')
+            ->assertVisible($field)
+            ->assertScript('document.querySelectorAll("dialog[open]").length', 1)
+            ->assertNoJavaScriptErrors();
+    }
+    $page->type('#profile-name', 'New bank')
+        ->assertValue('#profile-name', 'New bank')
+        ->assertScript('document.querySelectorAll("dialog[open]").length', 1);
+    $page->navigate('/reports')->assertMissing('header [aria-keyshortcuts="N"]');
 });
 
 it('opens quick entry from the keyboard and offers categories without overriding a choice', function (): void {

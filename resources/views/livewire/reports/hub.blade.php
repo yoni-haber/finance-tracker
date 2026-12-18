@@ -1,17 +1,17 @@
 <div class="space-y-5">
     <x-page-header title="Reports" period-key="reports">
         <x-slot:filters>
-            <div role="group" aria-label="Report controls" class="grid w-full gap-3 @min-[24rem]/page-header:grid-cols-[4fr_5fr] @min-[49rem]/page-header:w-auto @min-[49rem]/page-header:grid-cols-[auto_auto] @min-[62rem]/page-header:gap-5">
-                <div class="min-w-0 @min-[62rem]/page-header:flex @min-[62rem]/page-header:items-center @min-[62rem]/page-header:gap-2">
-                    <label for="report-range" class="mb-1.5 block text-xs font-medium app-muted @min-[49rem]/page-header:sr-only @min-[62rem]/page-header:not-sr-only @min-[62rem]/page-header:shrink-0 @min-[62rem]/page-header:text-sm">Time range</label>
+            <div role="group" aria-label="Report controls" class="grid w-full gap-3 @min-[24rem]/page-header:grid-cols-[4fr_5fr] @min-[36rem]/page-header:grid-cols-[auto_auto] @min-[46rem]/page-header:gap-5">
+                <div class="min-w-0 @min-[46rem]/page-header:flex @min-[46rem]/page-header:items-center @min-[46rem]/page-header:gap-2">
+                    <label for="report-range" class="mb-1.5 block text-xs font-medium app-muted @min-[36rem]/page-header:sr-only @min-[46rem]/page-header:not-sr-only @min-[46rem]/page-header:shrink-0 @min-[46rem]/page-header:text-sm">Time range</label>
                     <select id="report-range" wire:model.live="range" class="app-field app-filter-select w-full text-sm max-sm:!pr-8">
                         @foreach ($rangeOptions as $value => $label)
                             <option value="{{ $value }}">{{ $label }}</option>
                         @endforeach
                     </select>
                 </div>
-                <div class="min-w-0 @min-[62rem]/page-header:flex @min-[62rem]/page-header:items-center @min-[62rem]/page-header:gap-2">
-                    <label for="report-mode" class="mb-1.5 block text-xs font-medium app-muted @min-[49rem]/page-header:sr-only @min-[62rem]/page-header:not-sr-only @min-[62rem]/page-header:shrink-0 @min-[62rem]/page-header:text-sm">Transaction data</label>
+                <div class="min-w-0 @min-[46rem]/page-header:flex @min-[46rem]/page-header:items-center @min-[46rem]/page-header:gap-2">
+                    <label for="report-mode" class="mb-1.5 block text-xs font-medium app-muted @min-[36rem]/page-header:sr-only @min-[46rem]/page-header:not-sr-only @min-[46rem]/page-header:shrink-0 @min-[46rem]/page-header:text-sm">Transaction data</label>
                     <select id="report-mode" wire:model.live="transactionMode" class="app-field app-filter-select w-full text-sm max-sm:!pr-8">
                         @if ($reportPeriod->isCurrentMonth())
                             <option value="actual">Actual to date</option>

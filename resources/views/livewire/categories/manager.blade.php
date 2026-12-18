@@ -1,6 +1,6 @@
 <div class="space-y-5">
     <x-page-header title="Categories">
-        <button type="button" wire:click="openModal" class="app-button-primary">+ New category</button>
+        <x-create-action label="New category" wire:click="openModal" />
     </x-page-header>
     {{-- Status message --}}
     @if (session()->has('status'))

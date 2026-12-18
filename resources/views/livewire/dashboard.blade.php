@@ -5,7 +5,7 @@
         $metrics = ['income' => ['Income', $income], 'spending' => ['Spending', $spending], 'invested' => ['Invested', $invested]];
     @endphp
     <x-page-header title="Dashboard" period-key="dashboard" :period-label="$periodLabel . ' overview'">
-        <a class="app-button-primary" href="{{ $newTransactionUrl }}" wire:navigate data-new-transaction aria-keyshortcuts="N" title="New transaction (N)">+ New transaction</a>
+        <x-create-action label="New transaction" :href="$newTransactionUrl" wire:navigate data-new-transaction />
     </x-page-header>
 
     <section aria-label="Monthly summary" class="app-card finance-panel monthly-summary tabular-nums" data-finance="{{ $savings < 0 ? 'spending' : 'savings' }}">

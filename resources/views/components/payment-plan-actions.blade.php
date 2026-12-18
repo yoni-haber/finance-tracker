@@ -1,12 +1,23 @@
-@props(['payment'])
+@props(['payment', 'due', 'isNext'])
 
-<flux:dropdown position="bottom" align="end">
-    <button type="button" class="app-link inline-flex min-h-11 items-center gap-1 text-sm">
-        Manage plan <span class="sr-only">{{ $payment->name }}</span>
-        <flux:icon.chevron-down class="size-4" />
-    </button>
-    <flux:menu>
-        <flux:menu.item wire:click="edit({{ $payment->id }})">Edit plan</flux:menu.item>
-        <flux:menu.item wire:click="confirmDelete({{ $payment->id }})" variant="danger">Delete plan</flux:menu.item>
-    </flux:menu>
-</flux:dropdown>
+<div data-payment-actions class="flex min-h-11 items-center justify-end gap-3 text-sm whitespace-nowrap">
+    @if ($isNext)
+        <button type="button" wire:click="markDone({{ $payment->id }}, '{{ $due->toDateString() }}')" wire:loading.attr="disabled" class="app-button-primary px-3 text-xs">
+            Mark done <span class="sr-only">{{ $payment->name }} due {{ $due->format('j M Y') }}</span>
+        </button>
+    @endif
+    <flux:dropdown position="bottom" align="end">
+        <button type="button" data-payment-menu class="app-link inline-flex min-h-11 items-center gap-1">
+            Actions<span class="sr-only"> for {{ $payment->name }} due {{ $due->format('j M Y') }}</span>
+            <flux:icon.chevron-down class="size-4" />
+        </button>
+        <flux:menu>
+            @if ($isNext)
+                <flux:menu.item wire:click="openRecord({{ $payment->id }}, '{{ $due->toDateString() }}')">Record transaction</flux:menu.item>
+                <flux:menu.separator />
+            @endif
+            <flux:menu.item wire:click="edit({{ $payment->id }})">Edit plan</flux:menu.item>
+            <flux:menu.item wire:click="confirmDelete({{ $payment->id }})" variant="danger">Delete plan</flux:menu.item>
+        </flux:menu>
+    </flux:dropdown>
+</div>
