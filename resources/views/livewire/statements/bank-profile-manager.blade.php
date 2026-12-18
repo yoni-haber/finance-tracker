@@ -1,6 +1,8 @@
 <div class="space-y-5">
     <x-page-header title="Bank profiles" description="Save the format for each bank or card statement so future imports are quicker.">
-        <a href="{{ route('statements.import') }}" wire:navigate class="app-link inline-flex min-h-11 items-center pr-2 text-sm">← Back to import</a>
+        <x-slot:secondary>
+            <a href="{{ route('statements.import') }}" wire:navigate class="app-link inline-flex min-h-11 items-center pr-2 text-sm">← Back to import</a>
+        </x-slot:secondary>
         <button type="button" wire:click="showCreate" class="app-button-primary">+ New profile</button>
     </x-page-header>
     @if (session('status'))

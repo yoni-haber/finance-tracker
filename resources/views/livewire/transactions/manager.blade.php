@@ -1,9 +1,6 @@
 <div class="space-y-4">
-    <x-page-header title="Transactions">
-        <x-slot:period class="@min-[42rem]:order-none @min-[42rem]:w-auto">
-            <livewire:period-selector :key="'transactions-period-selector'" />
-        </x-slot:period>
-        <button type="button" wire:click="openModal" class="app-button-primary max-sm:px-3 max-[22rem]:text-xs" data-new-transaction aria-keyshortcuts="N" title="New transaction (N)">+ New transaction</button>
+    <x-page-header title="Transactions" period-key="transactions">
+        <button type="button" wire:click="openModal" class="app-button-primary" data-new-transaction aria-keyshortcuts="N" title="New transaction (N)">+ New transaction</button>
     </x-page-header>
     @php
         $hasSavedEntry = $savedDate && $savedTransactionId && $status === 'Transaction saved successfully.';

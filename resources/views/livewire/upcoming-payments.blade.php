@@ -1,6 +1,6 @@
 <div class="space-y-5 sm:space-y-7">
     <x-page-header title="Upcoming Payments" description="Mark done updates the reminder. Record transaction also adds an expense.">
-        <button type="button" wire:click="openCreate" class="app-button-primary">+ Add payment</button>
+        <button type="button" wire:click="openCreate" class="app-button-primary" aria-label="Add payment"><span>+ Add<span class="@max-[24rem]/page-header:sr-only"> payment</span></span></button>
     </x-page-header>
 
     @if ($status !== '' || session()->has('status'))

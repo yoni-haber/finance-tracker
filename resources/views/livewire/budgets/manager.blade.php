@@ -1,9 +1,6 @@
 <div class="space-y-3 sm:space-y-5">
-    <x-page-header title="Budgets">
-        <x-slot:period class="@min-[49rem]:order-none @min-[49rem]:w-auto">
-            <livewire:period-selector :key="'budgets-period-selector'" />
-        </x-slot:period>
-        <button type="button" wire:click="openModal" class="app-button-primary max-sm:px-3 max-[22rem]:text-xs">+ New budget</button>
+    <x-page-header title="Budgets" period-key="budgets">
+        <button type="button" wire:click="openModal" class="app-button-primary">+ New budget</button>
     </x-page-header>
     <div class="grid gap-3 min-[54rem]:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
         @foreach ([
@@ -65,36 +62,37 @@
 
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-app-border p-4 sm:p-5">
             <div class="min-w-0 flex-1 basis-80">
-                <div class="flex flex-wrap items-center justify-between gap-x-2">
-                    <h2 class="font-semibold">Budget progress</h2>
-                    <button type="button" wire:click="copyFromPreviousMonth" wire:loading.attr="disabled" wire:target="copyFromPreviousMonth" class="app-link min-h-11 text-sm" title="Copy budgets from {{ $previousPeriodLabel }} into {{ $periodLabel }}">
-                        <span wire:loading.remove wire:target="copyFromPreviousMonth">Copy previous month</span>
-                        <span wire:loading wire:target="copyFromPreviousMonth">Copying…</span>
-                    </button>
-                </div>
+                <h2 class="font-semibold">Budget progress</h2>
                 <p class="mt-1 text-sm app-muted">
-                    @if ($showActual && $showProjected)
+                    @if ($filterCategory)
+                        Monthly totals include all categories.
+                        <button type="button" class="app-link ml-1 inline-flex min-h-10 items-center" wire:click="$set('filterCategory', null)">Clear filter</button>
+                    @elseif ($showActual && $showProjected)
                         Bars show progress through today. Projections include scheduled payments.
                     @elseif ($showProjected)
                         Projections include all scheduled transactions for {{ $periodLabel }}.
                     @else
                         Final totals include all recurring entries for {{ $periodLabel }}.
                     @endif
-                    @if ($filterCategory)
-                        <span class="mt-1 block">Monthly totals include all categories.</span>
-                    @endif
                 </p>
             </div>
-            <div class="flex w-full flex-wrap items-center gap-x-3 gap-y-1 sm:w-auto">
-                <select wire:model.live="filterCategory" aria-label="Filter budgets by category" class="app-field app-filter-select min-w-0 flex-1 text-sm sm:w-60 sm:flex-none">
-                    <option value="">All categories</option>
-                    @foreach ($categories as $category)
-                        <option value="{{ $category->id }}">{{ $category->name }}{{ $category->expense_treatment === \App\Models\Category::TREATMENT_INVESTMENT ? ' · Investment goal' : '' }}</option>
-                    @endforeach
-                </select>
-                @if ($filterCategory)
-                    <button type="button" class="app-link min-h-11 shrink-0 text-sm" wire:click="$set('filterCategory', null)">Clear filter</button>
-                @endif
+            <div class="flex w-full items-center justify-between gap-2 @min-[20rem]/budgets:gap-3 @min-[28rem]/budgets:gap-4 @min-[48rem]/budgets:w-auto" data-budget-controls>
+                <button type="button" wire:click="copyFromPreviousMonth" wire:loading.attr="disabled" wire:target="copyFromPreviousMonth" class="app-link inline-flex min-h-11 shrink-0 items-center justify-center gap-2 text-sm @max-[22rem]/budgets:text-xs @max-[20rem]/budgets:max-w-[5.25rem] @max-[20rem]/budgets:leading-tight" title="Copy budgets from {{ $previousPeriodLabel }} into {{ $periodLabel }}">
+                    <flux:icon.document-duplicate class="hidden size-4 @min-[28rem]/budgets:block" aria-hidden="true" />
+                    <span wire:loading.remove wire:target="copyFromPreviousMonth">Copy previous month</span>
+                    <span wire:loading wire:target="copyFromPreviousMonth">Copying…</span>
+                </button>
+                {{-- Keep the native picker and let the selected name wrap on narrow screens. --}}
+                <div class="app-field app-filter-select relative flex min-w-0 flex-1 items-center justify-between gap-2 focus-within:ring-2 focus-within:ring-emerald-600 @max-[22rem]/budgets:px-2 @min-[48rem]/budgets:w-56 @min-[48rem]/budgets:flex-none">
+                    <span aria-hidden="true" class="min-w-0 [overflow-wrap:anywhere]">{{ $categories->firstWhere('id', $filterCategory)?->name ?? 'All categories' }}</span>
+                    <flux:icon.chevron-down class="size-4 shrink-0 app-muted" aria-hidden="true" />
+                    <select wire:model.live="filterCategory" aria-label="Filter budgets by category" class="absolute inset-0 h-full w-full cursor-pointer opacity-0">
+                        <option value="">All categories</option>
+                        @foreach ($categories as $category)
+                            <option value="{{ $category->id }}">{{ $category->name }}{{ $category->expense_treatment === \App\Models\Category::TREATMENT_INVESTMENT ? ' · Investment goal' : '' }}</option>
+                        @endforeach
+                    </select>
+                </div>
             </div>
         </div>
 

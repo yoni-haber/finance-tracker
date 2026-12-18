@@ -187,15 +187,15 @@ html {
     }
 
     .app-page-header {
-        @apply mb-6 flex flex-wrap items-end justify-between gap-4;
+        @apply flex flex-col gap-3 sm:gap-4;
     }
 
     .app-page-title {
-        @apply text-3xl font-semibold tracking-tight text-app-ink sm:text-4xl;
+        @apply min-w-0 text-xl font-semibold tracking-tight text-balance text-app-ink min-[22rem]:text-2xl sm:text-3xl;
     }
 
-    .app-eyebrow {
-        @apply text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700 dark:text-[#75ddb2];
+    .app-page-header .app-button-primary {
+        @apply max-sm:px-3 max-[22rem]:text-xs;
     }
 
     .app-button-primary {

@@ -128,9 +128,10 @@ Reports uses that month as the end of its chart range.
 - **Boundaries:** previous/next navigation stops at January 2000 and December
   2100. The corresponding control is disabled at each limit, and the component
   neither persists nor broadcasts an out-of-range period.
-- **Picker:** `App\Livewire\PeriodSelector` is rendered in the page header only on
-  Dashboard, Transactions, Budgets and Reports, which consume the
-  global period. On change it persists to the user and dispatches a
+- **Picker** — The shared `x-page-header` keeps the title on the left and the
+  primary action on the right. On Dashboard, Transactions, Budgets and Reports,
+  `App\Livewire\PeriodSelector` starts a second row directly below the title.
+  On change it persists the global period to the user and dispatches a
   `period-changed` event carrying `{ month, year }`.
 - **Consumers:** screen components `use` the
   `App\Livewire\Concerns\InteractsWithSelectedPeriod` trait, which exposes public

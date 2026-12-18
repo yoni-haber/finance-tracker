@@ -1,37 +1,35 @@
 <div class="space-y-5">
-    <header class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-        <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-3">
-                <h1 class="app-page-title max-sm:text-2xl max-[22rem]:text-xl">Reports</h1>
-                <livewire:period-selector :key="'reports-period-selector'" />
+    <x-page-header title="Reports" period-key="reports">
+        <x-slot:filters>
+            <div role="group" aria-label="Report controls" class="grid w-full gap-3 @min-[24rem]/page-header:grid-cols-[4fr_5fr] @min-[49rem]/page-header:w-auto @min-[49rem]/page-header:grid-cols-[auto_auto] @min-[62rem]/page-header:gap-5">
+                <div class="min-w-0 @min-[62rem]/page-header:flex @min-[62rem]/page-header:items-center @min-[62rem]/page-header:gap-2">
+                    <label for="report-range" class="mb-1.5 block text-xs font-medium app-muted @min-[49rem]/page-header:sr-only @min-[62rem]/page-header:not-sr-only @min-[62rem]/page-header:shrink-0 @min-[62rem]/page-header:text-sm">Time range</label>
+                    <select id="report-range" wire:model.live="range" class="app-field app-filter-select w-full text-sm max-sm:!pr-8">
+                        @foreach ($rangeOptions as $value => $label)
+                            <option value="{{ $value }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="min-w-0 @min-[62rem]/page-header:flex @min-[62rem]/page-header:items-center @min-[62rem]/page-header:gap-2">
+                    <label for="report-mode" class="mb-1.5 block text-xs font-medium app-muted @min-[49rem]/page-header:sr-only @min-[62rem]/page-header:not-sr-only @min-[62rem]/page-header:shrink-0 @min-[62rem]/page-header:text-sm">Transaction data</label>
+                    <select id="report-mode" wire:model.live="transactionMode" class="app-field app-filter-select w-full text-sm max-sm:!pr-8">
+                        @if ($reportPeriod->isCurrentMonth())
+                            <option value="actual">Actual to date</option>
+                        @endif
+                        <option value="projected">{{ $past ? 'Month total' : 'Projected month-end' }}</option>
+                        <option value="recorded">Recorded entries only</option>
+                    </select>
+                </div>
             </div>
-            <p class="mt-2 text-sm app-muted">{{ match ($transactionMode) {
+        </x-slot:filters>
+        <x-slot:description>
+            {{ match ($transactionMode) {
                 'actual' => 'Includes recurring transactions through today, ' . today()->format('j M') . '.',
                 'recorded' => 'Saved entries only. Recurring schedules are not expanded.',
                 default => 'Includes schedules through ' . $reportPeriod->startOfMonth()->endOfMonth()->format('j M Y') . '.',
-            } }}</p>
-        </div>
-        <div class="flex w-full flex-col gap-4 sm:w-auto sm:flex-row sm:items-end lg:shrink-0" role="group" aria-label="Report controls">
-            <div class="min-w-0">
-                <label for="report-range" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide app-muted">Time range</label>
-                <select id="report-range" wire:model.live="range" class="app-field w-full text-sm">
-                    @foreach ($rangeOptions as $value => $label)
-                        <option value="{{ $value }}">{{ $label }}</option>
-                    @endforeach
-                </select>
-            </div>
-            <div class="min-w-0">
-                <label for="report-mode" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide app-muted">Transaction data</label>
-                <select id="report-mode" wire:model.live="transactionMode" class="app-field w-full text-sm">
-                    @if ($reportPeriod->isCurrentMonth())
-                        <option value="actual">Actual to date</option>
-                    @endif
-                    <option value="projected">{{ $past ? 'Month total' : 'Projected month-end' }}</option>
-                    <option value="recorded">Recorded entries only</option>
-                </select>
-            </div>
-        </div>
-    </header>
+            } }}
+        </x-slot:description>
+    </x-page-header>
 
     @include('livewire.reports.month')
 

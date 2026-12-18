@@ -158,21 +158,35 @@ it('keeps page actions beside the title and the shared snapshot date above the f
             JS, true)
         ->screenshotElement('[aria-label="Monthly summary"]', 'dashboard-summary-' . $width);
 
-    foreach (['transactions', 'budgets', 'categories', 'net-worth'] as $route) {
-        $page->navigate('/' . $route)
-            ->assertVisible('header .app-button-primary')
-            ->assertScript(<<<'JS'
+    foreach (['dashboard', 'transactions', 'budgets', 'reports', 'categories', 'net-worth'] as $route) {
+        if ($route !== 'dashboard') {
+            $page->navigate('/' . $route);
+        }
+        if ($route !== 'reports') {
+            $page->assertVisible('header .app-button-primary')
+                ->assertScript(<<<'JS'
+                    (() => {
+                        const header = document.querySelector('.app-page-header');
+                        const heading = header.querySelector('h1').getBoundingClientRect();
+                        const action = header.querySelector('.app-button-primary').getBoundingClientRect();
+                        return Math.abs(heading.top + heading.height / 2 - action.top - action.height / 2) < 2 &&
+                            action.left - heading.right >= 12 && Math.abs(header.getBoundingClientRect().right - action.right) < 2;
+                    })()
+                    JS, true);
+        }
+
+        if (in_array($route, ['dashboard', 'transactions', 'budgets', 'reports'], true)) {
+            $page->assertScript(<<<'JS'
                 (() => {
-                    const title = document.querySelector('[data-flux-main] h1');
-                    const header = title.closest('header');
-                    const action = header.querySelector('.app-button-primary').getBoundingClientRect();
-                    const period = header.querySelector('[aria-label="Month"]')?.getBoundingClientRect();
-                    const heading = title.getBoundingClientRect();
-                    return heading.top < action.bottom && heading.bottom > action.top &&
-                        (!period || (innerWidth < 640 ? period.top >= action.bottom : Math.abs(period.top - action.top) < 2));
+                    const header = document.querySelector('.app-page-header');
+                    const title = header.querySelector('h1').getBoundingClientRect();
+                    const period = header.querySelector('[aria-label="Previous month"]').getBoundingClientRect();
+                    return Math.abs(period.left - title.left) < 2 && period.top >= title.bottom + 12 &&
+                        Math.abs(period.top - header.getBoundingClientRect().top - (innerWidth < 640 ? 56 : 60)) < 2;
                 })()
-                JS, true)
-            ->assertScript('document.documentElement.scrollWidth <= window.innerWidth', true)
+                JS, true);
+        }
+        $page->assertScript('document.documentElement.scrollWidth <= window.innerWidth', true)
             ->assertNoJavaScriptErrors();
 
         if ($route === 'transactions') {
@@ -188,7 +202,11 @@ it('keeps page actions beside the title and the shared snapshot date above the f
                 ->assertScript(<<<'JS'
                     (() => {
                         const limits = [...document.querySelectorAll('.finance-panel h2 + span')];
-                        return limits.length === 2 && limits.every(limit => Number(getComputedStyle(limit).fontWeight) >= 500);
+                        const copy = document.querySelector('[data-budget-controls] button').getBoundingClientRect();
+                        const filter = document.querySelector('[data-budget-controls] select').getBoundingClientRect();
+                        return Math.abs(copy.top + copy.height / 2 - filter.top - filter.height / 2) < 2 &&
+                            copy.right + 8 <= filter.left && limits.length === 2 &&
+                            limits.every(limit => Number(getComputedStyle(limit).fontWeight) >= 500);
                     })()
                     JS, true);
         } elseif ($route === 'categories') {
@@ -259,7 +277,9 @@ it('keeps the notepad below payments and usable on small screens', function (int
     $webpage->assertScript('document.documentElement.classList.contains("dark")', $dark)
         ->type('#dashboard-note-body', $body . "\nUnsaved thought")
         ->click('button[aria-label="Previous month"]')
-        ->assertSee(now()->subMonthNoOverflow()->format('F Y') . ' overview')
+        ->assertSelected('select[aria-label="Month"]', now()->subMonthNoOverflow()->format('n'))
+        ->assertSelected('select[aria-label="Year"]', now()->subMonthNoOverflow()->format('Y'))
+        ->assertVisible('[aria-label="' . now()->subMonthNoOverflow()->format('F Y') . ' overview"]')
         ->assertValue('#dashboard-note-body', $body . "\nUnsaved thought")
         ->assertScript('document.documentElement.scrollWidth <= window.innerWidth', true)
         ->assertScript(<<<'JS'
