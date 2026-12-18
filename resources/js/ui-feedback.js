@@ -38,7 +38,7 @@ export function installUiFeedback({ document, Livewire, MutationObserver, reques
 
     Livewire.hook('commit', ({ component, commit, succeed }) => {
         // Field updates and background polling must not interrupt typing or scrolling.
-        if (!commit.calls.some(({ method }) => !['$refresh', 'checkImportStatus'].includes(method))) return;
+        if (!commit.calls.some(({ method }) => !['$refresh', 'checkImportStatus', 'viewSavedEntry', 'updateSelectedPeriod', 'inspect', 'categoryShortcuts'].includes(method))) return;
 
         succeed(() => requestAnimationFrame(() => revealFeedback(component.el)));
     });

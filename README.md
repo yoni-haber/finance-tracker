@@ -4,13 +4,13 @@ A personal budgeting and finance dashboard. Record transactions, organise them i
 
 ## Features
 
-- **Transactions:** Press **N** on the dashboard or transactions page to start an entry. New entries use compatible filters as defaults and offer frequent categories and suggestions from past descriptions. Search the selected month including scheduled entries, or all history through today. Weekly, monthly, quarterly and yearly schedules support per-occurrence exceptions.
+- **Transactions:** Press **N** on the dashboard or transactions page to start an entry. New entries use compatible filters as defaults and offer frequent categories and suggestions from past descriptions. Search the selected month including scheduled entries, or all history through today. Edit just one occurrence, this and future occurrences or an entire recurring series.
 - **Categories:** Organise transactions with a two-level hierarchy (parent → subcategory), split by income and expense types
-- **Budgets:** Compare spending and investments to date with month-end projections. The dashboard flags spending limits that scheduled transactions will exceed
-- **Net worth tracking:** Record periodic net worth snapshots with itemised assets and liabilities
-- **Reports:** Visualise income vs. expenses over time with category breakdowns, spending/investment/savings rates, and separate assets, liabilities, and net-worth charts with accessible data tables
-- **Bank statement import:** Upload CSV files from any bank, configure column mappings per provider, review staged transactions with duplicate detection, then commit to your history. Filter review rows and select visible entries for bulk category assignment or removal; importing includes all remaining new rows regardless of selection
-- **Upcoming Payments:** Keep independent one-off, quarterly and yearly payment plans with an optional note. See every occurrence due in the next 12 months, plus the next date for overdue and later plans. Mark the earliest occurrence done or undo it without changing transactions, reports or budget actuals. The dashboard shows the next three occurrences alongside items needing attention
+- **Budgets:** Create your first category inside the budget form. Filter budgets while retaining monthly totals. Compare spending and investments to date with month-end projections. The dashboard flags spending limits that scheduled transactions will exceed
+- **Net worth tracking:** Record one snapshot per day with itemised assets and liabilities. Open an existing snapshot to change it.
+- **Reports** compare the selected month with the previous month or the same month last year. See the biggest spending changes, rolling averages and net worth movements. Select a cash flow point, table amount or category figure to inspect its transactions.
+- **Bank statement import:** Upload CSV files from any bank, configure column mappings per provider, review staged transactions with duplicate detection, then commit to your history. Review matches with existing entries and recurring payments. Select visible entries for bulk category assignment or removal. Importing includes all remaining new rows across every filter.
+- **Upcoming Payments:** Keep independent one-off, quarterly and yearly payment plans with an optional note. See every occurrence due in the next 12 months, plus the next date for overdue and later plans. Mark the earliest occurrence done or undo it without changing transactions, reports or budget actuals. Alternatively, use **Record transaction** to enter a payment and mark it done together. The dashboard shows the next three occurrences alongside items needing attention.
 - **Dashboard:** See projected month-end savings or a shortfall, compare actual and projected cash flow, and open the transaction form in one click. Follow links to uncategorised transactions, pending statement imports and budgets at risk
 
 ## Tech Stack

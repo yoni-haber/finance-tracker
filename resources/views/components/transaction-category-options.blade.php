@@ -1,10 +1,10 @@
-@props(['categories'])
+@props(['categories', 'selected' => null])
 @foreach ($categories as $parent)
-    <option value="{{ $parent->id }}">{{ $parent->name }}</option>
+    <option value="{{ $parent->id }}" @selected($selected === $parent->id)>{{ $parent->name }}</option>
     @if ($parent->children->isNotEmpty())
         <optgroup label="{{ $parent->name }}">
             @foreach ($parent->children as $child)
-                <option value="{{ $child->id }}">{{ $child->name }}</option>
+                <option value="{{ $child->id }}" @selected($selected === $child->id)>{{ $child->name }}</option>
             @endforeach
         </optgroup>
     @endif

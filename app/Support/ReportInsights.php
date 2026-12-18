@@ -14,7 +14,7 @@ final class ReportInsights
 {
     /**
      * @param array{labels: list<string>, income: list<float>, spending: list<float>, invested: list<float>, savings: list<float>} $series
-     * @return array{income: int, spending: int, invested: int, savings: int, spendingRate: int|null, investmentRate: int|null, savingsRate: int|null, lastMonthSavings: int, priorMonthSavings: int, monthChange: int}
+     * @return array{income: int, spending: int, invested: int, savings: int, spendingRate: int|null, investmentRate: int|null, savingsRate: int|null}
      */
     public static function summary(array $series): array
     {
@@ -22,9 +22,6 @@ final class ReportInsights
         $spending = self::sumSeries($series['spending']);
         $invested = self::sumSeries($series['invested']);
         $savings = self::sumSeries($series['savings']);
-        $last = count($series['labels']) - 1;
-        $lastMonthSavings = self::savingsForIndex($series, $last);
-        $priorMonthSavings = self::savingsForIndex($series, $last - 1);
 
         return [
             'income' => $income,
@@ -34,48 +31,49 @@ final class ReportInsights
             'spendingRate' => $income > 0 ? (int) round($spending * 100 / $income) : null,
             'investmentRate' => $income > 0 ? (int) round($invested * 100 / $income) : null,
             'savingsRate' => $income > 0 ? (int) round($savings * 100 / $income) : null,
-            'lastMonthSavings' => $lastMonthSavings,
-            'priorMonthSavings' => $priorMonthSavings,
-            'monthChange' => $lastMonthSavings - $priorMonthSavings,
         ];
     }
 
-    /**
-     * @param Collection<int, Transaction> $transactions
-     * @return list<array{category: string, current: int, previous: int, change: int}>
-     */
-    public static function categoryChanges(Collection $transactions, CarbonImmutable $currentMonth): array
+    public static function categoryId(Transaction $transaction): int
     {
-        $previousMonth = $currentMonth->subMonth();
-        $months = [$previousMonth->format('Y-m'), $currentMonth->format('Y-m')];
+        return $transaction->category->parent_id ?? $transaction->category_id ?? Transaction::FILTER_UNCATEGORISED;
+    }
 
-        $totals = $transactions
-            ->filter(fn (Transaction $transaction): bool => TransactionImpact::expensePennies($transaction) !== 0
-                && ($transaction->category?->effectiveExpenseTreatment() ?? Category::TREATMENT_SPENDING) === Category::TREATMENT_SPENDING
-                && in_array($transaction->date->format('Y-m'), $months, true))
-            ->groupBy(fn (Transaction $transaction): string => self::categoryName($transaction))
-            ->map(function (Collection $items) use ($months): array {
-                $first = $items->first();
-                assert($first instanceof Transaction);
-
-                return [
-                    'previous' => $items->filter(fn (Transaction $transaction): bool => $transaction->date->format('Y-m') === $months[0])
-                        ->sum(TransactionImpact::expensePennies(...)),
-                    'current' => $items->filter(fn (Transaction $transaction): bool => $transaction->date->format('Y-m') === $months[1])
-                        ->sum(TransactionImpact::expensePennies(...)),
-                    'category_id' => $first->category->parent_id ?? $first->category_id,
+    /**
+     * @param Collection<int, Transaction> $previous
+     * @param Collection<int, Transaction> $current
+     * @return list<array{category: string, category_id: int, current: int, previous: int, change: int}>
+     */
+    public static function categoryChanges(Collection $previous, Collection $current): array
+    {
+        $totals = [];
+        foreach (['previous' => $previous, 'current' => $current] as $period => $transactions) {
+            foreach ($transactions as $transaction) {
+                if (MonthlyFlow::metric($transaction) !== 'spending') {
+                    continue;
+                }
+                $id = self::categoryId($transaction);
+                $totals[$id] ??= [
+                    'category' => self::categoryName($transaction),
+                    'category_id' => $id,
+                    'previous' => 0,
+                    'current' => 0,
                 ];
-            });
+                $totals[$id][$period] += TransactionImpact::expensePennies($transaction);
+            }
+        }
 
-        return array_values($totals->map(fn (array $amounts, string $category): array => [
-            'category' => $category,
-            'category_id' => $amounts['category_id'],
-            'current' => $amounts['current'],
-            'previous' => $amounts['previous'],
-            'change' => $amounts['current'] - $amounts['previous'],
-        ])->sort(fn (array $a, array $b): int => max($b['current'], $b['previous']) <=> max($a['current'], $a['previous']))
-            ->take(6)
-            ->all());
+        $changes = [];
+        foreach ($totals as $row) {
+            $delta = $row['current'] - $row['previous'];
+            if ($delta !== 0) {
+                $changes[] = $row + ['change' => $delta];
+            }
+        }
+        usort($changes, static fn (array $a, array $b): int => abs($b['change']) <=> abs($a['change'])
+            ?: strcasecmp($a['category'], $b['category']));
+
+        return $changes;
     }
 
     /**
@@ -119,19 +117,9 @@ final class ReportInsights
         return array_sum(array_map(Money::normalize(...), $values));
     }
 
-    /** @param array{labels: list<string>, income: list<float>, spending: list<float>, invested: list<float>, savings: list<float>} $series */
-    private static function savingsForIndex(array $series, int $index): int
+    public static function categoryName(?Transaction $transaction): string
     {
-        if ($index < 0) {
-            return 0;
-        }
-
-        return Money::normalize($series['savings'][$index]);
-    }
-
-    private static function categoryName(Transaction $transaction): string
-    {
-        $category = $transaction->category;
+        $category = $transaction?->category;
         if ($category === null) {
             return 'Uncategorised';
         }

@@ -106,7 +106,7 @@ final class ReportsHubTest extends TestCase
             ->assertViewHas('budgetData', fn (array $data): bool => $data['planned'][2] === 100.0 && $data['spent'][2] === 30.0);
     }
 
-    public function test_category_changes_include_only_spending_from_the_two_comparison_months_and_rank_six_categories(): void
+    public function test_category_changes_include_only_spending_from_the_two_comparison_months_and_rank_all_changes_by_magnitude(): void
     {
         Carbon::setTestNow('2024-06-15');
         $user = User::factory()->create();
@@ -133,8 +133,8 @@ final class ReportsHubTest extends TestCase
         ]);
 
         Livewire::actingAs($user)->test(ReportsHub::class)->set('range', '3_months')
-            ->assertViewHas('categoryChanges', fn (array $changes): bool => count($changes) === 6
-                && array_column($changes, 'category') === ['Group 1', 'Group 7', 'Group 6', 'Group 5', 'Group 4', 'Group 3']
+            ->assertViewHas('categoryChanges', fn (array $changes): bool => count($changes) === 7
+                && array_column($changes, 'category') === ['Group 1', 'Group 7', 'Group 6', 'Group 5', 'Group 4', 'Group 3', 'Group 2']
                 && $changes[0]['previous'] === 8000
                 && $changes[0]['current'] === 1000
                 && $changes[0]['change'] === -7000);
@@ -253,6 +253,7 @@ final class ReportsHubTest extends TestCase
         Budget::factory()->for($user)->for($food)->create(['month' => 5, 'year' => 2024, 'amount' => 100]);
         $user->transactions()->createMany([
             ['type' => 'expense', 'category_id' => $food->id, 'amount' => 10, 'date' => '2024-05-01', 'is_recurring' => true, 'frequency' => 'weekly'],
+            ['type' => 'income', 'amount' => 100, 'date' => '2024-04-01'],
             ['type' => 'expense', 'category_id' => $food->id, 'amount' => 25, 'date' => '2024-05-31'],
         ]);
 
@@ -295,10 +296,9 @@ final class ReportsHubTest extends TestCase
             'frequency' => 'monthly',
         ]);
 
+        $user->transactions()->create(['type' => 'income', 'date' => '2024-06-01', 'amount' => 100]);
         $testable = Livewire::actingAs($user)->test(ReportsHub::class);
-        $testable->assertViewHas('categoryChanges', fn (array $changes): bool => count($changes) === 1
-            && $changes[0]['previous'] === 2000
-            && $changes[0]['current'] === 2000);
+        $testable->assertViewHas('categoryChanges', []);
 
         $testable->set('transactionMode', 'recorded')
             ->assertViewHas('categoryChanges', fn (array $changes): bool => count($changes) === 1
@@ -548,13 +548,13 @@ final class ReportsHubTest extends TestCase
         }
 
         $testable = Livewire::actingAs($user)->test(ReportsHub::class);
-        $this->assertSame(['Jul 01, 2023', 'Mar 31, 2024', 'Apr 01, 2024', 'Jun 10, 2024'], $testable->get('netWorthChartData')['labels']);
+        $this->assertSame(['1 Jul 2023', '31 Mar 2024', '1 Apr 2024', '10 Jun 2024'], $testable->get('netWorthChartData')['labels']);
 
         $testable->set('range', '3_months')->assertDispatched('reports-chart-data');
-        $this->assertSame(['Apr 01, 2024', 'Jun 10, 2024'], $testable->get('netWorthChartData')['labels']);
+        $this->assertSame(['1 Apr 2024', '10 Jun 2024'], $testable->get('netWorthChartData')['labels']);
 
         $testable->set('range', 'ytd');
-        $this->assertSame(['Mar 31, 2024', 'Apr 01, 2024', 'Jun 10, 2024'], $testable->get('netWorthChartData')['labels']);
+        $this->assertSame(['31 Mar 2024', '1 Apr 2024', '10 Jun 2024'], $testable->get('netWorthChartData')['labels']);
 
         $testable->set('range', '12_months');
         $this->assertCount(4, $testable->get('netWorthChartData')['labels']);
@@ -666,7 +666,7 @@ final class ReportsHubTest extends TestCase
         $testable = Livewire::actingAs($user)->test(ReportsHub::class);
 
         $netWorthData = $testable->get('netWorthChartData');
-        $this->assertSame('Mar 22, 2024', $netWorthData['labels'][0]);
+        $this->assertSame('22 Mar 2024', $netWorthData['labels'][0]);
     }
 
     public function test_empty_reports_render_fallback_content_instead_of_blank_canvases(): void

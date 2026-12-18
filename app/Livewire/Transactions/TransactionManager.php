@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Livewire\Transactions;
 
 use App\Livewire\Concerns\InteractsWithSelectedPeriod;
+use App\Livewire\PeriodSelector;
 use App\Models\BankStatementImport;
 use App\Models\Category;
 use App\Models\Transaction;
 use App\Support\Money;
+use App\Support\MonthlyFlow;
 use App\Support\SelectedPeriod;
+use App\Support\TransactionEditor;
 use App\Support\TransactionReport;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
@@ -21,6 +24,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Renderless;
 use Livewire\Attributes\Title;
@@ -41,8 +45,22 @@ class TransactionManager extends Component
     #[Url(as: 'scope', except: 'month')]
     public string $scope = 'month';
 
-    #[Url(as: 'within', except: 'history')]
-    public string $searchScope = 'history';
+    #[Url(as: 'within', except: 'month')]
+    public string $searchScope = 'month';
+
+    #[Locked]
+    public ?string $occurrenceDate = null;
+
+    #[Locked]
+    public ?string $seriesStart = null;
+
+    public string $editScope = 'series';
+
+    #[Locked]
+    public ?int $savedTransactionId = null;
+
+    #[Locked]
+    public ?string $savedDate = null;
 
     #[Url(as: 'new', except: false)]
     public bool $new = false;
@@ -101,6 +119,14 @@ class TransactionManager extends Component
             $this->scope = 'all';
         }
 
+        if ($this->scope === 'all' && !request()->has('within')) {
+            $this->searchScope = 'history';
+        }
+
+        if ($this->searchScope === 'month') {
+            $this->scope = 'month';
+        }
+
         if ($this->new) {
             $this->openModal();
         }
@@ -151,6 +177,11 @@ class TransactionManager extends Component
         if ($searching || $showingRecorded) {
             $pattern = '%' . $search . '%';
             $amount = $this->searchAmount($search);
+            $direction = match (true) {
+                str_starts_with($search, '+') => Transaction::TYPE_INCOME,
+                str_starts_with($search, '-'), str_starts_with($search, '−') => Transaction::TYPE_EXPENSE,
+                default => null,
+            };
             $start = $monthSearch ? $this->selectedPeriod()->startOfMonth() : null;
             $through = $start?->endOfMonth() ?? today()->endOfDay();
 
@@ -159,11 +190,16 @@ class TransactionManager extends Component
                 ->with('category.parent')
                 ->when($this->filterImportId, fn (Builder $builder) => $builder->where('source_import_id', $this->filterImportId))
                 ->when($this->filterType, fn (Builder $builder): Builder => $this->applyTypeFilter($builder))
-                ->when($searching, function (Builder $query) use ($pattern, $amount, $through, $start): void {
+                ->when($searching, function (Builder $query) use ($pattern, $amount, $through, $start, $direction): void {
                     $query->whereDate('date', '<=', $through)->with('occurrenceExceptions');
                     if ($start instanceof CarbonImmutable) {
                         $query->where(fn (Builder $candidate) => $candidate->where('is_recurring', true)
                             ->orWhereDate('date', '>=', $start));
+                    }
+                    if ($direction && $amount !== null) {
+                        $query->where('type', $direction)->where('amount', $amount);
+
+                        return;
                     }
                     $query->where(function (Builder $builder) use ($pattern, $amount): void {
                         $builder->where('description', 'like', $pattern)
@@ -202,7 +238,17 @@ class TransactionManager extends Component
                 ->sortByDesc('date');
         }
 
+        $subtotals = null;
+        if ($transactions instanceof Collection && $transactions->isNotEmpty() && ($effectiveCategoryFilter || $this->filterType)) {
+            $subtotals = [
+                'actual' => MonthlyFlow::ledgerTotals($transactions->where('date', '<=', today()->endOfDay())),
+                'projected' => MonthlyFlow::ledgerTotals($transactions),
+            ];
+        }
+
         return view('livewire.transactions.manager', [
+            'subtotals' => $subtotals,
+            'period' => $this->selectedPeriod(),
             'transactions' => $transactions,
             'searching' => $searching,
             'monthSearch' => $monthSearch,
@@ -226,26 +272,40 @@ class TransactionManager extends Component
             $data['recurring_until'] = null;
         }
 
-        if ($this->transactionId) {
-            $transaction = Transaction::where('user_id', $data['user_id'])
-                ->find($this->transactionId);
+        if ($this->seriesStart && (!in_array($this->editScope, $this->occurrenceDate ? ['only', 'future', 'series'] : ['series'], true)
+            || ($this->editScope !== 'only' && !$data['is_recurring']))) {
+            $this->addError('save', 'Choose which occurrences to change.');
 
-            if (!$transaction) {
-                $this->addError('save', 'Transaction not found.');
-
-                return;
-            }
-
-            $transaction->update($data);
-        } else {
-            Transaction::create($data);
+            return;
         }
 
+        $saved = TransactionEditor::save($this->transactionId, $this->occurrenceDate, $this->editScope, $data);
+        if (!$saved instanceof Transaction) {
+            $this->addError('save', 'Transaction not found. Refresh the ledger and try again.');
+
+            return;
+        }
+
+        $this->savedTransactionId = $saved->id;
+        $this->savedDate = $saved->date->toDateString();
         $this->resetForm();
         $this->resetPage();
         $this->status = 'Transaction saved successfully.';
         $this->dispatch('close-transaction-modal');
+    }
 
+    public function viewSavedEntry(): void
+    {
+        if (!$this->savedDate || !$this->savedTransactionId) {
+            return;
+        }
+
+        $date = CarbonImmutable::parse($this->savedDate);
+        $this->clearFilters();
+        $this->updateSelectedPeriod($date->month, $date->year);
+        $this->dispatch('reveal-saved-entry');
+        Auth::user()?->setSelectedPeriod($date->month, $date->year);
+        $this->dispatch('period-changed', month: $date->month, year: $date->year)->to(PeriodSelector::class);
     }
 
     public function openModal(): void
@@ -288,25 +348,46 @@ class TransactionManager extends Component
             |> array_values(...);
     }
 
-    public function edit(int $transactionId): void
+    public function edit(int $transactionId, ?string $occurrenceDate = null): void
     {
         $transaction = Transaction::forUser((int) Auth::id())->findOrFail($transactionId);
 
         $this->status = '';
-        $this->resetValidation();
-
+        $this->resetForm();
         $this->transactionId = $transaction->id;
         $this->type = $transaction->type;
         $this->amount = (string) $transaction->amount;
-        $this->date = $transaction->date->toDateString();
         $this->description = $transaction->description;
         $this->category_id = $transaction->category_id;
-        $this->is_recurring = $transaction->is_recurring;
-        $this->frequency = $transaction->frequency;
-        $this->recurring_until = $transaction->recurring_until?->toDateString();
-        $this->hasEndDate = $this->recurring_until !== null;
+        if ($occurrenceDate !== null && !Carbon::hasFormat($occurrenceDate, 'Y-m-d')) {
+            $this->addError('save', 'Invalid occurrence date.');
+
+            return;
+        }
+
+        $this->seriesStart = $transaction->is_recurring ? $transaction->date->toDateString() : null;
+        $this->occurrenceDate = $transaction->is_recurring ? $occurrenceDate : null;
+        $this->editScope = $this->occurrenceDate ? 'only' : 'series';
+        $this->loadSchedule($transaction);
 
         $this->dispatch('open-transaction-modal');
+    }
+
+    public function updatedEditScope(): void
+    {
+        if ($this->occurrenceDate && $this->transactionId) {
+            $this->loadSchedule(Transaction::forUser((int) Auth::id())->findOrFail($this->transactionId));
+            $this->resetValidation();
+        }
+    }
+
+    private function loadSchedule(Transaction $transaction): void
+    {
+        $this->date = $this->editScope === 'series' ? $transaction->date->toDateString() : ($this->occurrenceDate ?? $transaction->date->toDateString());
+        $this->is_recurring = $transaction->is_recurring && $this->editScope !== 'only';
+        $this->frequency = $this->is_recurring ? $transaction->frequency : null;
+        $this->recurring_until = $this->is_recurring ? $transaction->recurring_until?->toDateString() : null;
+        $this->hasEndDate = $this->recurring_until !== null;
     }
 
     public function confirmDelete(int $transactionId, ?string $occurrenceDate = null): void
@@ -404,8 +485,18 @@ class TransactionManager extends Component
         $this->resetPage();
     }
 
+    public function updatedScope(): void
+    {
+        $this->searchScope = $this->scope === 'all' ? 'history' : 'month';
+        $this->resetPage();
+    }
+
     public function updatedSearchScope(): void
     {
+        if ($this->searchScope === 'month') {
+            $this->scope = 'month';
+        }
+
         $this->resetPage();
     }
 
@@ -413,6 +504,8 @@ class TransactionManager extends Component
     public function updateSelectedPeriod(int $month, int $year): void
     {
         $this->applyPeriod(SelectedPeriod::clamp($month, $year));
+        $this->scope = 'month';
+        $this->searchScope = 'month';
         $this->resetPage();
     }
 
@@ -425,7 +518,7 @@ class TransactionManager extends Component
     public function clearFilters(): void
     {
         $this->search = '';
-        $this->searchScope = 'history';
+        $this->searchScope = 'month';
         $this->scope = 'month';
         $this->filterParentCategory = null;
         $this->filterSubCategory = null;
@@ -437,12 +530,18 @@ class TransactionManager extends Component
     public function showSelectedMonth(): void
     {
         $this->scope = 'month';
-        $this->search = '';
+        $this->searchScope = 'month';
         $this->resetPage();
     }
 
     public function updatedIsRecurring(bool $value): void
     {
+        if ($this->seriesStart) {
+            // Existing series are ended explicitly. Never silently convert history into a one-off.
+            $this->is_recurring = $this->editScope !== 'only';
+
+            return;
+        }
         if (!$value) {
             $this->frequency = null;
             $this->recurring_until = null;
@@ -468,6 +567,9 @@ class TransactionManager extends Component
     {
         $this->new = false;
         $this->transactionId = null;
+        $this->occurrenceDate = null;
+        $this->seriesStart = null;
+        $this->editScope = 'series';
         $this->type = Transaction::TYPE_EXPENSE;
         $this->amount = '';
         $this->date = $this->defaultTransactionDate();
@@ -497,7 +599,16 @@ class TransactionManager extends Component
                 'quarterly' => $start->copy()->startOfMonth()->addQuarters(2)->endOfMonth(),
                 default => $start->copy()->addYears(2)->endOfYear(),
             };
+            $anchorDay = null;
+            if ($this->seriesStart && $this->date === ($this->editScope === 'future' ? $this->occurrenceDate : $this->seriesStart)) {
+                $series = Transaction::forUser((int) Auth::id())->find($this->transactionId);
+                if ($series && $series->frequency === $this->frequency) {
+                    $anchorDay = $series->recurrence_day ?? $series->date->day;
+                }
+            }
+
             $transaction = new Transaction([
+                'recurrence_day' => $anchorDay,
                 'date' => $start,
                 'is_recurring' => true,
                 'frequency' => $this->frequency,
@@ -523,7 +634,7 @@ class TransactionManager extends Component
     {
         $selectedPeriod = $this->selectedPeriod();
 
-        return $selectedPeriod->isCurrentMonth()
+        return $selectedPeriod->isCurrentMonth() || $this->scope === 'all' || (trim($this->search) !== '' && $this->searchScope === 'history')
             ? now()->toDateString()
             : $selectedPeriod->startOfMonth()->toDateString();
     }
@@ -553,11 +664,14 @@ class TransactionManager extends Component
 
     private function searchAmount(string $search): ?string
     {
-        if (!preg_match('/^£?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/u', $search)) {
+        if (!preg_match('/^[+−-]?\s*£?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/u', $search)) {
             return null;
         }
 
-        $normalized = str_replace([',', '£', ' '], '', $search);
+        $normalized = preg_replace('/[,+−£\s-]/u', '', $search);
+        if (!$normalized || strlen(explode('.', $normalized)[0]) > 10) {
+            return null;
+        }
 
         return Money::fromPennies(Money::normalize($normalized));
     }
@@ -570,7 +684,8 @@ class TransactionManager extends Component
         return [
             'type' => ['required', 'in:income,expense'],
             'amount' => ['required', 'numeric', 'min:0.01'],
-            'date' => ['required', 'date'],
+            'date' => ['required', 'date_format:Y-m-d', 'after_or_equal:2000-01-01', 'before_or_equal:2100-12-31',
+                ...($this->editScope === 'future' && $this->occurrenceDate ? ['after_or_equal:' . $this->occurrenceDate] : [])],
             'description' => ['nullable', 'string', 'max:500'],
             'category_id' => [
                 'nullable',

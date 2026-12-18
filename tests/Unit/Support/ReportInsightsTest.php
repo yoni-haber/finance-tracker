@@ -19,9 +19,6 @@ final class ReportInsightsTest extends TestCase
             'spendingRate' => null,
             'investmentRate' => null,
             'savingsRate' => null,
-            'lastMonthSavings' => 0,
-            'priorMonthSavings' => 0,
-            'monthChange' => 0,
         ], ReportInsights::summary([
             'labels' => [],
             'income' => [],
@@ -31,7 +28,7 @@ final class ReportInsightsTest extends TestCase
         ]));
     }
 
-    public function test_summary_compares_the_latest_month_with_the_previous_month(): void
+    public function test_summary_totals_the_entire_selected_range(): void
     {
         $this->assertSame([
             'income' => 30000,
@@ -41,9 +38,6 @@ final class ReportInsightsTest extends TestCase
             'spendingRate' => 33,
             'investmentRate' => 17,
             'savingsRate' => 50,
-            'lastMonthSavings' => 8000,
-            'priorMonthSavings' => 7000,
-            'monthChange' => 1000,
         ], ReportInsights::summary([
             'labels' => ['May', 'June'],
             'income' => [100.0, 200.0],
@@ -65,7 +59,7 @@ final class ReportInsightsTest extends TestCase
             ]);
 
             $this->assertSame($expected, $summary['savingsRate']);
-            $this->assertSame((int) ($saved * 100), $summary['lastMonthSavings']);
+            $this->assertSame((int) ($saved * 100), $summary['savings']);
         }
     }
 

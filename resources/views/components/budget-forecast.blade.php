@@ -5,7 +5,7 @@
     $investment = $summary['isInvestment'];
 @endphp
 <div class="tabular-nums {{ $column ? 'text-right' : 'mt-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm' }}">
-    <span class="font-medium">
+    <span class="font-medium {{ $investment ? 'text-finance-investment' : 'finance-context' }}">
         @unless ($column)<span class="app-muted">Projected</span>@endunless
         {{ \App\Support\Money::format($summary['projected']) }}
     </span>

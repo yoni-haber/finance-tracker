@@ -15,16 +15,16 @@
         </div>
     </header>
 
-    <section aria-label="Monthly summary" class="app-card monthly-summary tabular-nums">
+    <section aria-label="Monthly summary" class="app-card finance-panel monthly-summary tabular-nums" data-finance="{{ $savings < 0 ? 'spending' : 'savings' }}">
         <div class="min-w-0 self-center @container">
             <h2 class="font-medium">{{ $showProjected ? 'Projected month-end' : 'Month-end' }} {{ $savings < 0 ? 'shortfall' : 'savings' }}</h2>
-            <p class="monthly-remainder {{ $savings < 0 ? 'text-rose-700 dark:text-finance-negative' : 'text-finance-positive' }}">
+            <p class="monthly-remainder finance-ink">
                 {{ $savings < 0 ? '−' : '' }}{{ \App\Support\Money::format(ltrim($savings, '-')) }}
             </p>
             @if ($showActual && $showProjected)
                 <p class="mt-2 text-sm">
                     <span class="app-muted">{{ $actuals['savings'] < 0 ? 'Shortfall' : 'Savings' }} to date</span>
-                    <span class="ml-1 font-semibold {{ $actuals['savings'] < 0 ? 'text-rose-700 dark:text-finance-negative' : '' }}">{{ $actuals['savings'] < 0 ? '−' : '' }}£{{ \App\Support\Money::formatPennies(abs($actuals['savings'])) }}</span>
+                    <span class="ml-1 font-semibold {{ $actuals['savings'] < 0 ? 'text-finance-negative' : 'text-finance-savings' }}">{{ $actuals['savings'] < 0 ? '−' : '' }}£{{ \App\Support\Money::formatPennies(abs($actuals['savings'])) }}</span>
                 </p>
             @endif
             <p class="mt-1 text-sm app-muted">After spending and investments.</p>
@@ -40,13 +40,13 @@
                 </thead>
                 <tbody class="divide-y divide-app-border">
                     @foreach ($metrics as $key => [$label, $projected])
-                        <tr>
-                            <th scope="row" class="py-2 text-left font-medium">{{ $label }}</th>
+                        <tr data-finance="{{ $key }}">
+                            <th scope="row" class="finance-ink py-2 text-left font-semibold">{{ $label }}</th>
                             @if ($showActual)
-                                <td class="py-2 pl-2 font-semibold sm:text-base {{ $actuals[$key] < 0 ? 'text-rose-700 dark:text-finance-negative' : '' }}">{{ $actuals[$key] < 0 ? '−' : '' }}£{{ \App\Support\Money::formatPennies(abs($actuals[$key])) }}</td>
+                                <td class="py-2 pl-2 font-semibold sm:text-base {{ $actuals[$key] < 0 ? 'text-finance-negative' : '' }}">{{ $actuals[$key] < 0 ? '−' : '' }}£{{ \App\Support\Money::formatPennies(abs($actuals[$key])) }}</td>
                             @endif
                             @if ($showProjected)
-                                <td class="py-2 pl-2 sm:text-base {{ $showActual ? '' : 'font-semibold' }} {{ $projected < 0 ? 'text-rose-700 dark:text-finance-negative' : '' }}">{{ $projected < 0 ? '−' : '' }}{{ \App\Support\Money::format(ltrim($projected, '-')) }}</td>
+                                <td class="py-2 pl-2 sm:text-base {{ $showActual ? 'finance-context' : 'font-semibold' }} {{ $projected < 0 ? 'text-finance-negative' : '' }}">{{ $projected < 0 ? '−' : '' }}{{ \App\Support\Money::format(ltrim($projected, '-')) }}</td>
                             @endif
                         </tr>
                     @endforeach
@@ -102,7 +102,7 @@
                     @endphp
                     <div class="py-3">
                         <div class="flex flex-wrap justify-between gap-x-2 gap-y-1">
-                            <a class="app-link font-medium [overflow-wrap:anywhere]" href="{{ route('transactions', ['type' => 'expense', 'category' => $summary['category_id']]) }}" wire:navigate>{{ $summary['category'] }}</a>
+                            <a class="app-link inline-flex min-h-10 items-center font-medium [overflow-wrap:anywhere]" href="{{ route('transactions', ['type' => 'expense', 'category' => $summary['category_id']]) }}" wire:navigate>{{ $summary['category'] }}</a>
                             @if ($showActual)
                                 <span class="font-semibold tabular-nums {{ $budgetTone }}">
                                     @if ($summary['isInvestment'])
@@ -160,11 +160,11 @@
                         <div class="min-w-0 [overflow-wrap:anywhere]">
                             <p class="font-medium">{{ $payment->name }}</p>
                             <p class="mt-1 text-xs app-muted">
-                                <span class="{{ $due->isBefore(today()) ? 'font-semibold text-rose-700 dark:text-finance-negative' : ($due->isToday() ? 'font-semibold text-finance-warning' : '') }}">{{ $payment->dueLabel($due) }}</span>
+                                <span class="{{ $due->isBefore(today()) ? 'font-semibold text-finance-negative' : ($due->isToday() ? 'font-semibold text-finance-warning' : '') }}">{{ $payment->dueLabel($due) }}</span>
                                 · {{ $due->format('j M Y') }} · {{ $payment->frequencyLabel() }}
                             </p>
                         </div>
-                        <span class="font-semibold tabular-nums">{{ \App\Support\Money::format($payment->amount) }}</span>
+                        <span class="font-semibold tabular-nums text-finance-negative">{{ \App\Support\Money::format($payment->amount) }}</span>
                     </div>
                 @empty
                     <p class="py-3 text-sm app-muted">No payment plans yet. <a class="app-link" href="{{ route('upcoming-payments') }}" wire:navigate>Add a payment</a></p>
@@ -193,7 +193,7 @@
                         <p class="truncate text-sm font-medium">{{ $transaction->description ?: ($transaction->category?->name ?? 'Transaction') }}</p>
                         <p class="mt-0.5 text-xs app-muted [overflow-wrap:anywhere]">{{ $transaction->date->format('j M') }} · {{ $transaction->category?->name ?? 'Uncategorised' }}</p>
                     </div>
-                    <span class="shrink-0 text-sm font-semibold tabular-nums {{ $transaction->type === \App\Models\Transaction::TYPE_INCOME ? 'text-finance-positive' : 'text-finance-negative' }}">{{ $transaction->type === \App\Models\Transaction::TYPE_INCOME ? '+' : '−' }}{{ \App\Support\Money::format($transaction->amount) }}</span>
+                    <span class="finance-ink shrink-0 text-sm font-semibold tabular-nums" data-finance="{{ \App\Support\MonthlyFlow::metric($transaction) ?? 'savings' }}">{{ $transaction->type === \App\Models\Transaction::TYPE_INCOME ? '+' : '−' }}{{ \App\Support\Money::format($transaction->amount) }}</span>
                 </div>
             @empty
                 <p class="mt-6 rounded-xl bg-[#f4f7f2] px-5 py-8 text-center text-sm app-muted dark:bg-[#26362b]">{{ $showActual ? 'No recorded transactions for this period yet.' : 'No transactions scheduled for this period.' }} <a class="app-link" href="{{ $newTransactionUrl }}" wire:navigate>Add one</a> to get started.</p>
@@ -253,10 +253,10 @@
                             @foreach ($spendingCategoryBreakdown as $category)
                                 <tr @if ($loop->iteration > 5) x-show="expanded" x-cloak @endif>
                                     <th scope="row" class="py-3 text-left font-medium [overflow-wrap:anywhere]">
-                                        <a class="app-link" href="{{ route('transactions', ['type' => 'expense', 'category' => $category['category_id'] ?? $uncategorised]) }}" wire:navigate>{{ $category['category'] }}</a>
+                                        <a class="app-link inline-flex min-h-10 items-center [overflow-wrap:anywhere]" href="{{ route('transactions', ['type' => 'expense', 'category' => $category['category_id'] ?? $uncategorised]) }}" wire:navigate>{{ $category['category'] }}</a>
                                     </th>
                                     @if ($showActual)<td class="py-3 pl-2 text-right font-semibold">{{ \App\Support\Money::format($category['actual']) }}</td>@endif
-                                    @if ($showProjected)<td class="py-3 pl-2 text-right">{{ \App\Support\Money::format($category['total']) }}</td>@endif
+                                    @if ($showProjected)<td class="py-3 pl-2 text-right {{ $showActual ? 'finance-context' : 'font-semibold' }}">{{ \App\Support\Money::format($category['total']) }}</td>@endif
                                 </tr>
                             @endforeach
                         </tbody>

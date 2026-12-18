@@ -21,7 +21,7 @@
             @foreach ([['label' => 'Income', 'parents' => $incomeParents, 'expense' => false], ['label' => 'Expenses', 'parents' => $expenseParents, 'expense' => true]] as $section)
                 <section class="p-4 sm:p-5" aria-labelledby="category-{{ $section['expense'] ? 'expenses' : 'income' }}-heading">
                     <div class="mb-3 flex items-center justify-between gap-3">
-                        <h2 id="category-{{ $section['expense'] ? 'expenses' : 'income' }}-heading" class="text-xs font-semibold uppercase tracking-wider {{ $section['expense'] ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400' }}">{{ $section['label'] }}</h2>
+                        <h2 id="category-{{ $section['expense'] ? 'expenses' : 'income' }}-heading" class="text-base font-semibold {{ $section['expense'] ? 'text-finance-negative' : 'text-finance-positive' }}">{{ $section['label'] }}</h2>
                         <span class="text-xs app-muted">{{ $section['parents']->count() }} {{ \Illuminate\Support\Str::plural('group', $section['parents']->count()) }}</span>
                     </div>
 
@@ -30,27 +30,30 @@
                     @else
                         <div class="space-y-3">
                             @foreach ($section['parents'] as $parent)
-                                @php($groupTransactions = $parent->transactions_count + $parent->children->sum('transactions_count'))
-                                <div class="min-w-0 overflow-hidden rounded-xl border border-app-border">
+                                @php
+                                    $groupTransactions = $parent->transactions_count + $parent->children->sum('transactions_count');
+                                @endphp
+                                <div class="@container/group min-w-0 overflow-hidden rounded-xl border border-app-border">
                                     <div class="flex flex-wrap items-start justify-between gap-3 bg-zinc-50 px-4 py-3 dark:bg-zinc-800">
                                         <div class="min-w-0 flex-1">
                                             <div class="flex flex-wrap items-center gap-2">
-                                                <h4 class="min-w-0 break-words font-semibold">{{ $parent->name }}</h4>
+                                                <h4 class="min-w-0 [overflow-wrap:anywhere] font-semibold">{{ $parent->name }}</h4>
                                                 @if ($section['expense'])
-                                                    @if ($parent->expense_treatment === \App\Models\Category::TREATMENT_INVESTMENT)
-                                                        <span class="inline-flex items-center rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-700 dark:bg-violet-900/30 dark:text-violet-300">{{ $parent->expenseTreatmentLabel() }}</span>
-                                                    @elseif ($parent->expense_treatment === \App\Models\Category::TREATMENT_SAVING)
-                                                        <span class="inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">{{ $parent->expenseTreatmentLabel() }}</span>
-                                                    @else
-                                                        <span class="inline-flex items-center rounded-full bg-rose-100 px-2 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-900/30 dark:text-rose-300">{{ $parent->expenseTreatmentLabel() }}</span>
-                                                    @endif
+                                                    @php
+                                                        $series = match ($parent->expense_treatment) {
+                                                            \App\Models\Category::TREATMENT_INVESTMENT => 'invested',
+                                                            \App\Models\Category::TREATMENT_SAVING => 'savings',
+                                                            default => 'spending',
+                                                        };
+                                                    @endphp
+                                                    <span class="finance-tag" data-finance="{{ $series }}">{{ $parent->expenseTreatmentLabel() }}</span>
                                                 @endif
                                             </div>
-                                            <a href="{{ route('transactions', ['scope' => 'all', 'category' => $parent->id]) }}" wire:navigate class="app-link mt-1 inline-flex rounded text-xs underline decoration-current/40 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600" aria-label="View {{ $groupTransactions }} recorded {{ \Illuminate\Support\Str::plural('transaction', $groupTransactions) }} in {{ $parent->name }}{{ $parent->children->isNotEmpty() ? ' and its subcategories' : '' }}">{{ $groupTransactions }} {{ \Illuminate\Support\Str::plural('transaction', $groupTransactions) }} total <span aria-hidden="true" class="ml-1">↗</span></a>
+                                            <a href="{{ route('transactions', ['scope' => 'all', 'category' => $parent->id]) }}" wire:navigate class="app-link inline-flex min-h-10 items-center rounded text-xs underline decoration-current/40 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600" aria-label="View {{ $groupTransactions }} recorded {{ \Illuminate\Support\Str::plural('transaction', $groupTransactions) }} in {{ $parent->name }}{{ $parent->children->isNotEmpty() ? ' and its subcategories' : '' }}">{{ $groupTransactions }} {{ \Illuminate\Support\Str::plural('transaction', $groupTransactions) }} total <span aria-hidden="true" class="ml-1">↗</span></a>
                                         </div>
-                                        <div class="flex shrink-0 gap-3 text-sm">
-                                            <button type="button" wire:click="edit({{ $parent->id }})" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center sm:min-h-0 sm:min-w-0">Edit</button>
-                                            <button type="button" wire:click="confirmDelete({{ $parent->id }})" class="inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-rose-600 hover:text-rose-800 dark:text-rose-400 sm:min-h-0 sm:min-w-0">Delete</button>
+                                        <div class="flex shrink-0 gap-3 text-sm @max-[19rem]/group:basis-full @max-[19rem]/group:justify-end">
+                                            <button type="button" wire:click="edit({{ $parent->id }})" aria-label="Edit category {{ $parent->name }}" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center sm:min-h-9">Edit</button>
+                                            <button type="button" wire:click="confirmDelete({{ $parent->id }})" aria-label="Delete category {{ $parent->name }}" class="inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-rose-600 hover:text-rose-800 dark:text-rose-400 sm:min-h-9">Delete</button>
                                         </div>
                                     </div>
                                     @if ($parent->children->isNotEmpty())
@@ -58,12 +61,12 @@
                                             @foreach ($parent->children as $sub)
                                                 <li class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
                                                     <div class="min-w-0 flex-1 border-l-2 border-app-border pl-3">
-                                                        <p class="break-words text-sm font-medium">{{ $sub->name }}</p>
-                                                        <a href="{{ route('transactions', ['scope' => 'all', 'category' => $parent->id, 'subcategory' => $sub->id]) }}" wire:navigate class="app-link mt-0.5 inline-flex rounded text-xs underline decoration-current/40 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600" aria-label="View {{ $sub->transactions_count }} recorded {{ \Illuminate\Support\Str::plural('transaction', $sub->transactions_count) }} in {{ $sub->name }}">{{ $sub->transactions_count }} {{ \Illuminate\Support\Str::plural('transaction', $sub->transactions_count) }} <span aria-hidden="true" class="ml-1">↗</span></a>
+                                                        <p class="[overflow-wrap:anywhere] text-sm font-medium">{{ $sub->name }}</p>
+                                                        <a href="{{ route('transactions', ['scope' => 'all', 'category' => $parent->id, 'subcategory' => $sub->id]) }}" wire:navigate class="app-link inline-flex min-h-10 items-center rounded text-xs underline decoration-current/40 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600" aria-label="View {{ $sub->transactions_count }} recorded {{ \Illuminate\Support\Str::plural('transaction', $sub->transactions_count) }} in {{ $sub->name }}">{{ $sub->transactions_count }} {{ \Illuminate\Support\Str::plural('transaction', $sub->transactions_count) }} <span aria-hidden="true" class="ml-1">↗</span></a>
                                                     </div>
-                                                    <div class="flex shrink-0 gap-3 text-sm">
-                                                        <button type="button" wire:click="edit({{ $sub->id }})" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center sm:min-h-0 sm:min-w-0">Edit</button>
-                                                        <button type="button" wire:click="confirmDelete({{ $sub->id }})" class="inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-rose-600 hover:text-rose-800 dark:text-rose-400 sm:min-h-0 sm:min-w-0">Delete</button>
+                                                    <div class="flex shrink-0 gap-3 text-sm @max-[19rem]/group:basis-full @max-[19rem]/group:justify-end">
+                                                        <button type="button" wire:click="edit({{ $sub->id }})" aria-label="Edit category {{ $sub->name }}" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center sm:min-h-9">Edit</button>
+                                                        <button type="button" wire:click="confirmDelete({{ $sub->id }})" aria-label="Delete category {{ $sub->name }}" class="inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-rose-600 hover:text-rose-800 dark:text-rose-400 sm:min-h-9">Delete</button>
                                                     </div>
                                                 </li>
                                             @endforeach

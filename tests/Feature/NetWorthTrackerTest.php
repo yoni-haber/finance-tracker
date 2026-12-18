@@ -43,8 +43,11 @@ final class NetWorthTrackerTest extends TestCase
         NetWorthEntry::factory()->create(['date' => today()]);
         NetWorthEntry::factory()->for($user)->create(['date' => today()->addDay()]);
         $testable = Livewire::actingAs($user)->test(NetWorthTracker::class)
-            ->assertSeeHtml('tabular-nums app-muted">—')->assertSee('No snapshot through today')
-            ->assertDontSeeHtml('tabular-nums text-finance-positive')->assertDontSeeHtml('tabular-nums text-finance-negative');
+            ->assertSeeHtml('tabular-nums app-muted">—')->assertSee('No snapshot through today');
+        $headline = explode('</section>', $testable->html(), 2)[0];
+        $this->assertStringNotContainsString('text-finance-positive', $headline);
+        $this->assertStringNotContainsString('text-finance-negative', $headline);
+        $this->assertStringNotContainsString('data-finance=', $headline);
         $this->assertNull($testable->viewData('latestEntry'));
     }
 
@@ -139,7 +142,7 @@ final class NetWorthTrackerTest extends TestCase
             ->assertHasErrors(['date']);
     }
 
-    public function test_save_upserts_when_same_date_already_exists(): void
+    public function test_new_snapshot_preserves_existing_lines_on_the_same_date(): void
     {
         $user = User::factory()->create();
 
@@ -160,15 +163,16 @@ final class NetWorthTrackerTest extends TestCase
             ->set('assetLines', [['category' => 'Savings', 'amount' => '2000.00']])
             ->set('liabilityLines', [['category' => 'Loan', 'amount' => '500.00']])
             ->call('save')
-            ->assertHasNoErrors();
+            ->assertHasErrors('save')->assertSet('conflictingEntryId', $firstEntryId)->assertSee('Edit existing snapshot');
 
         $this->assertDatabaseCount('net_worth_entries', 1);
         /** @var NetWorthEntry $entry */
         $entry = NetWorthEntry::first();
+        $this->assertDatabaseHas('net_worth_line_items', ['category' => 'Old Loan']);
         $this->assertSame($firstEntryId, $entry->id);
-        $this->assertSame('2000.00', $entry->assets);
-        $this->assertSame('500.00', $entry->liabilities);
-        $this->assertSame('1500.00', $entry->net_worth);
+        $this->assertSame('1000.00', $entry->assets);
+        $this->assertSame('100.00', $entry->liabilities);
+        $this->assertSame('900.00', $entry->net_worth);
     }
 
     public function test_save_adds_error_when_entry_id_not_found(): void
@@ -908,7 +912,7 @@ final class NetWorthTrackerTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(NetWorthTracker::class)
-            ->set('date', '2024-09-01')
+            ->call('edit', $entry->id)
             ->set('assetLines', [
                 ['category' => 'Checking', 'amount' => '2000.00'],
                 ['category' => 'Bonds', 'amount' => '3000.00'],
@@ -966,9 +970,9 @@ final class NetWorthTrackerTest extends TestCase
         $testable->assertViewHas('entries', fn ($entries): bool => $entries->count() === 25);
 
         $testable
-            ->assertSee('Jan 26, 2024')
-            ->assertDontSee('Jan 01, 2024')
+            ->assertSee('26 Jan 2024')
+            ->assertDontSeeHtml('>1 Jan 2024<')
             ->call('gotoPage', 2)
-            ->assertSee('Jan 01, 2024');
+            ->assertSeeHtml('>1 Jan 2024<');
     }
 }

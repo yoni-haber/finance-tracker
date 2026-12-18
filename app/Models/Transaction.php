@@ -30,6 +30,7 @@ use Override;
  * @property SupportCarbon $date
  * @property bool $is_recurring
  * @property string|null $frequency
+ * @property int|null $recurrence_day
  * @property SupportCarbon|null $recurring_until
  * @property string|null $description
  * @property string|null $hash
@@ -74,6 +75,7 @@ use Override;
     'date',
     'is_recurring',
     'frequency',
+    'recurrence_day',
     'recurring_until',
     'description',
     'hash',
@@ -101,6 +103,7 @@ class Transaction extends Model
             'date' => 'date',
             'is_recurring' => 'boolean',
             'recurring_until' => 'date',
+            'recurrence_day' => 'integer',
         ];
     }
 
@@ -293,13 +296,13 @@ class Transaction extends Model
         if (in_array($this->frequency, ['monthly', 'quarterly'], true)) {
             $month = $anchor->copy()->startOfMonth()->addMonthsNoOverflow($step * ($this->frequency === 'quarterly' ? 3 : 1));
 
-            return $month->day(min($anchor->day, $month->daysInMonth));
+            return $month->day(min($this->recurrence_day ?? $anchor->day, $month->daysInMonth));
         }
 
         $year = $anchor->year + $step;
         $month = $anchor->copy()->startOfMonth()->year($year);
 
-        return $month->day(min($anchor->day, $month->daysInMonth));
+        return $month->day(min($this->recurrence_day ?? $anchor->day, $month->daysInMonth));
     }
 
     /**

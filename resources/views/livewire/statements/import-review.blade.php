@@ -10,6 +10,7 @@
     $statementDetails = $import->bankProfile ? $import->bankProfile->name . ' · ' . $statementType : $statementType;
     $netLabel = $summary['total_amount'] >= 0 ? 'Net money in' : 'Net money out';
     $netAmount = Money::format(abs($summary['total_amount']));
+    $netTone = $summary['total_amount'] <=> 0;
     $reviewFilters = [
         'all' => ['All', $summary['total']],
         'needs_attention' => ['Needs a category', $summary['needs_attention']],
@@ -18,35 +19,35 @@
         'duplicates' => ['Skipped duplicates', $summary['duplicates']],
     ];
 @endphp
-<div class="space-y-5">
+<div class="space-y-5" data-statement-review>
     <x-page-header title="Review statement" description="Check the transactions below before adding them to your account." />
 
     @if (session('status'))
         <p class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-800 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-200" role="status" data-action-feedback>{{ session('status') }}</p>
     @endif
 
-    <section class="app-card px-4 pt-4 pb-1 sm:p-6" aria-label="Statement summary">
+    <section class="app-card finance-panel px-4 pt-4 pb-1 sm:p-6" @if ($netTone) data-finance="{{ $netTone > 0 ? 'income' : 'spending' }}" @endif aria-label="Statement summary">
         <h2 class="break-words text-base font-semibold">{{ $import->original_filename }}</h2>
         <p class="mt-1 hidden text-sm app-muted sm:block">{{ $statementDetails }}</p>
         <div class="sm:hidden">
             <p class="mt-1 text-sm tabular-nums app-muted">{{ $summary['total'] }} {{ Str::plural('transaction', $summary['total']) }} · {{ $summary['new_transactions'] }} to import · {{ $summary['duplicates'] }} {{ Str::plural('duplicate', $summary['duplicates']) }}</p>
             <p class="mt-3 flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-                {{ $netLabel }} <span class="text-lg font-semibold tabular-nums">{{ $netAmount }}</span>
+                {{ $netLabel }} <span class="text-lg font-semibold tabular-nums finance-ink">{{ $netAmount }}</span>
             </p>
         </div>
         <dl class="mt-5 hidden gap-x-5 gap-y-4 border-t border-app-border pt-4 sm:grid sm:grid-cols-4">
             @foreach (['Total transactions' => $summary['total'], 'To import' => $summary['new_transactions'], 'Skipped duplicates' => $summary['duplicates']] as $label => $count)
                 <div>
                     <dt class="text-sm app-muted">{{ $label }}</dt>
-                    <dd class="mt-1 text-xl font-semibold tabular-nums">{{ $count }}</dd>
+                    <dd class="mt-1 text-xl font-semibold tabular-nums {{ $loop->last ? 'app-muted' : '' }}">{{ $count }}</dd>
                 </div>
             @endforeach
             <div>
                 <dt class="text-sm app-muted">{{ $netLabel }}</dt>
-                <dd class="mt-1 text-xl font-semibold tabular-nums">{{ $netAmount }}</dd>
+                <dd class="mt-1 text-xl font-semibold tabular-nums finance-ink">{{ $netAmount }}</dd>
             </div>
         </dl>
-        <div class="mt-1 flex flex-wrap items-start justify-between gap-x-3 sm:mt-3 sm:items-center sm:gap-x-4">
+        <div class="mt-1 flex flex-wrap items-start justify-between gap-x-3 max-[23rem]:flex-col sm:mt-3 sm:items-center sm:gap-x-4">
             <details class="group min-w-0 flex-1 text-sm sm:hidden">
                 <summary class="app-link inline-flex min-h-11 cursor-pointer list-none items-center gap-1">
                     Statement details
@@ -61,23 +62,15 @@
     </section>
 
     @if (count($selectedTransactionIds) > 0)
-        <section class="app-card sticky top-3 z-20 border-emerald-200 p-4 dark:border-emerald-800" aria-label="Bulk actions">
+        <section class="app-card sticky top-3 z-20 border-emerald-200 p-4 dark:border-emerald-800" id="bulk-actions" tabindex="-1" aria-label="Bulk actions">
             <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <p class="text-sm font-semibold">{{ count($selectedTransactionIds) }} selected</p>
                 <button type="button" wire:click="$set('selectedTransactionIds', [])" @disabled($isEditing) class="app-link inline-flex min-h-11 items-center text-sm">Clear selection</button>
                 <div class="flex w-full flex-wrap items-center gap-3 sm:ml-auto sm:w-auto">
                     <label for="bulk-import-category" class="text-sm">Assign category</label>
-                    <select id="bulk-import-category" wire:change="$event.target.value && $wire.bulkAssignCategory($event.target.value)" @disabled(!$bulkSelectionType || $isEditing) class="app-field min-w-0 flex-1 text-sm sm:w-48 sm:flex-none">
+                    <select id="bulk-import-category" wire:change="$event.target.value && $wire.bulkAssignCategory($event.target.value)" @disabled(!$bulkSelectionType || $isEditing) class="app-field min-w-0 flex-1 text-sm max-sm:basis-full sm:w-48 sm:flex-none">
                         <option value="">Choose category</option>
-                        @foreach ($categories->where('type', $bulkSelectionType) as $parent)
-                            @if ($parent->children->isNotEmpty())
-                                <optgroup label="{{ $parent->name }}">
-                                    @foreach ($parent->children as $sub)<option value="{{ $sub->id }}">{{ $sub->name }}</option>@endforeach
-                                </optgroup>
-                            @else
-                                <option value="{{ $parent->id }}">{{ $parent->name }}</option>
-                            @endif
-                        @endforeach
+                        <x-transaction-category-options :categories="$categories->where('type', $bulkSelectionType)" />
                     </select>
                     <button type="button" wire:click="confirmBulkDelete" @disabled($isEditing) class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50 dark:text-rose-400 dark:hover:bg-rose-950">Remove selected</button>
                 </div>
@@ -108,9 +101,9 @@
                     {{ match ($viewFilter) {
                         'needs_attention' => 'Categories are optional. You can assign them now or after importing.',
                         'ready' => 'These transactions have categories. Check any possible matches before importing.',
-                        'possible' => 'These entries share a date, description and amount. They may be genuine. All remain included unless you remove any extra entries.',
+                        'possible' => 'Ledger choices last until you leave this page. Matches within this file are included unless removed.',
                         'duplicates' => 'These entries match a transaction already recorded or uploaded. They will be skipped automatically.',
-                        default => 'Skipped duplicates are excluded automatically. Possible matches stay included until you remove them.',
+                        default => 'Skipped duplicates are excluded. Review any ledger matches before importing.',
                     } }}
                 </p>
                 <div class="order-2 mt-2 text-xs app-muted sm:order-none sm:mt-3">
@@ -160,13 +153,7 @@
                                     <label for="edit-category-{{ $transaction->id }}" class="text-sm font-medium">Category <span class="font-normal app-muted">(optional)</span></label>
                                     <select id="edit-category-{{ $transaction->id }}" wire:model="editForm.category_id" class="app-field mt-1 w-full" aria-invalid="{{ $errors->has('editForm.category_id') ? 'true' : 'false' }}" @error('editForm.category_id') aria-describedby="edit-category-error" @enderror>
                                         <option value="">Uncategorised</option>
-                                        @foreach ($categories->where('type', $editForm['type'] ?? '') as $parent)
-                                            @if ($parent->children->isNotEmpty())
-                                                <optgroup label="{{ $parent->name }}">@foreach ($parent->children as $sub)<option value="{{ $sub->id }}">{{ $sub->name }}</option>@endforeach</optgroup>
-                                            @else
-                                                <option value="{{ $parent->id }}">{{ $parent->name }}</option>
-                                            @endif
-                                        @endforeach
+                                        <x-transaction-category-options :categories="$categories->where('type', $editForm['type'] ?? '')" />
                                     </select>
                                     @error('editForm.category_id')<p id="edit-category-error" class="mt-1 text-sm text-rose-700 dark:text-rose-400" data-action-error role="alert">{{ $message }}</p>@enderror
                                 </div>
@@ -190,12 +177,12 @@
                                 <p class="mt-1 text-xs app-muted">{{ $transaction->date->format('j M Y') }}</p>
                                 @if ($transaction->is_duplicate)
                                     <p class="mt-1 text-xs font-medium app-muted">Duplicate · skipped</p>
-                                @elseif (in_array($transaction->id, $possibleDuplicateIds, true))
+                                @elseif (!isset($ledgerMatches[$transaction->id]) && in_array($transaction->id, $possibleDuplicateIds, true))
                                     <p class="mt-1 text-xs font-medium text-amber-800 dark:text-amber-300">Possible match in this file</p>
                                 @endif
                             </div>
                             <div class="pt-0.5 text-right xl:pt-0">
-                                <p class="whitespace-nowrap text-sm font-semibold tabular-nums {{ $rowType === Transaction::TYPE_INCOME ? 'text-emerald-700 dark:text-emerald-400' : '' }}">{{ $rowType === Transaction::TYPE_INCOME ? '+' : '−' }}{{ Money::format(abs($transaction->amount)) }}</p>
+                                <p class="whitespace-nowrap text-sm font-semibold tabular-nums {{ $rowType === Transaction::TYPE_INCOME ? 'text-finance-positive' : 'text-finance-negative' }}">{{ $rowType === Transaction::TYPE_INCOME ? '+' : '−' }}{{ Money::format(abs($transaction->amount)) }}</p>
                                 <p class="mt-1 whitespace-nowrap text-xs app-muted">{{ $rowType === Transaction::TYPE_INCOME ? 'Money in' : 'Money out' }}</p>
                             </div>
                             @if ($transaction->is_duplicate)
@@ -205,13 +192,7 @@
                                     <label for="category-{{ $transaction->id }}" class="mb-1 block text-xs app-muted xl:sr-only">Category (optional)</label>
                                     <select id="category-{{ $transaction->id }}" wire:change="updateCategory({{ $transaction->id }}, $event.target.value)" @disabled($isEditing) aria-label="Category for {{ $transaction->description }}" class="app-field w-full min-w-0 text-sm">
                                         <option value="" @selected($transaction->category_id === null)>Uncategorised</option>
-                                        @foreach ($categories->where('type', $rowType) as $parent)
-                                            @if ($parent->children->isNotEmpty())
-                                                <optgroup label="{{ $parent->name }}">@foreach ($parent->children as $sub)<option value="{{ $sub->id }}" @selected($transaction->category_id == $sub->id)>{{ $sub->name }}</option>@endforeach</optgroup>
-                                            @else
-                                                <option value="{{ $parent->id }}" @selected($transaction->category_id == $parent->id)>{{ $parent->name }}</option>
-                                            @endif
-                                        @endforeach
+                                        <x-transaction-category-options :categories="$categories->where('type', $rowType)" :selected="$transaction->category_id" />
                                     </select>
                                     @if (isset($categorySuggestions[$transaction->id]))
                                         <button type="button" wire:click="updateCategory({{ $transaction->id }}, {{ $categorySuggestions[$transaction->id]['id'] }})" @disabled($isEditing) class="app-link mt-1 inline-flex min-h-11 items-center text-left text-xs">Use previous category: {{ $categorySuggestions[$transaction->id]['name'] }}</button>
@@ -220,6 +201,18 @@
                                 <div class="col-span-3 flex justify-end gap-4 text-sm xl:col-span-1 xl:gap-3">
                                     <button type="button" wire:click="editTransaction({{ $transaction->id }})" @disabled($isEditing) class="app-link inline-flex min-h-11 items-center">Edit</button>
                                     <button type="button" wire:click="confirmDeleteTransaction({{ $transaction->id }})" @disabled($isEditing) class="inline-flex min-h-11 items-center font-medium text-rose-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50 dark:text-rose-400">Remove</button>
+                                </div>
+                            @endif
+                            @if (isset($ledgerMatches[$transaction->id]))
+                                <div class="col-span-full flex flex-wrap items-center gap-x-5 rounded-xl bg-zinc-50 px-3 pt-3 sm:py-1 xl:col-start-2 dark:bg-zinc-800" role="group" aria-label="Review match for {{ $transaction->description }}">
+                                    @php $decision = $ledgerDecisions[$transaction->id] ?? null; @endphp
+                                    <p class="text-sm font-semibold text-finance-warning">{{ $ledgerMatches[$transaction->id]['recurring'] ? 'Matches a recurring payment' : 'Matches a ledger entry' }}</p>
+                                    <div class="flex flex-wrap items-center gap-x-4 text-sm">
+                                        @foreach ([1 => 'Skip this row', 0 => 'Import separately'] as $skip => $label)
+                                            @php $chosen = ($decision['token'] ?? null) === $ledgerMatches[$transaction->id]['token'] && $decision['skip'] === (bool) $skip; @endphp
+                                            <button type="button" @if (!$decision) data-unresolved-match @endif wire:click="resolveMatch({{ $transaction->id }}, {{ $skip ? 'true' : 'false' }})" aria-pressed="{{ $chosen ? 'true' : 'false' }}" class="app-link min-h-11 text-left aria-pressed:font-bold aria-pressed:underline" @disabled($isEditing)>{{ $label }}@if ($chosen) <span aria-hidden="true">✓</span>@endif</button>
+                                        @endforeach
+                                    </div>
                                 </div>
                             @endif
                         </div>
@@ -236,18 +229,35 @@
     </section>
 
     <div class="app-card sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 bg-white p-3 dark:bg-zinc-900 sm:gap-4 sm:px-6 sm:py-4" data-import-footer>
+        @if (count($selectedTransactionIds))
+            <button type="button" data-bulk-jump class="app-button-secondary w-full gap-2"
+                    aria-controls="bulk-actions"
+                    x-on:click="const actions = document.getElementById('bulk-actions'); actions.focus({ preventScroll: true }); actions.scrollIntoView({ block: 'start' })">
+                Bulk actions · {{ count($selectedTransactionIds) }} selected
+                <flux:icon.arrow-up class="size-4" />
+            </button>
+        @endif
         <div class="min-w-0 flex-1 text-sm">
-            @if ($summary['new_transactions'] > 0)
-                <p class="font-semibold"><span class="sm:hidden">{{ $summary['new_transactions'] }} to import</span><span class="hidden sm:inline">{{ $summary['new_transactions'] }} new transaction{{ $summary['new_transactions'] !== 1 ? 's' : '' }} will be imported.</span></p>
+            @if ($unresolved)
+                <button type="button" wire:click="reviewMatches" @disabled($isEditing) class="app-link min-h-11 text-left">Review {{ $unresolved }} ledger {{ Str::plural('match', $unresolved) }}</button>
+            @elseif ($summary['new_transactions'] > 0)
+                <p class="font-semibold"><span class="sm:hidden">{{ $isEditing ? 'Finish editing first' : 'Across all filters' }}</span><span class="hidden sm:inline">{{ $summary['new_transactions'] }} new transaction{{ $summary['new_transactions'] !== 1 ? 's' : '' }} will be imported.</span></p>
                 <p class="mt-1 hidden app-muted sm:block">{{ $isEditing ? 'Save or cancel your changes to continue.' : 'All remaining new transactions are included, across every filter.' }}</p>
             @else
                 <p class="font-semibold">No new transactions to import.</p>
                 <p class="mt-1 app-muted">{{ $summary['duplicates'] > 0 ? 'All remaining entries are skipped duplicates.' : 'Return to imports to upload another statement.' }}</p>
             @endif
         </div>
-        @if ($summary['new_transactions'] > 0)
+        @if (!$unresolved && ($summary['new_transactions'] > 0 || $ledgerMatches))
             <flux:modal.trigger name="confirm-import-commit">
-                <button type="button" @disabled($isEditing) class="app-button-primary" data-import-trigger>Import {{ $summary['new_transactions'] }} transaction{{ $summary['new_transactions'] !== 1 ? 's' : '' }}</button>
+                <button type="button" @disabled($isEditing) class="app-button-primary" data-import-trigger>
+                    @if ($summary['new_transactions'] === 0)
+                        Finish review
+                    @else
+                        <span class="sm:hidden">Import all {{ $summary['new_transactions'] }}</span>
+                        <span class="hidden sm:inline">Import {{ $summary['new_transactions'] }} {{ Str::plural('transaction', $summary['new_transactions']) }}</span>
+                    @endif
+                </button>
             </flux:modal.trigger>
         @endif
     </div>
@@ -255,12 +265,12 @@
     <flux:modal name="confirm-import-commit" focusable class="max-w-lg">
         <div class="space-y-6">
             <div>
-                <flux:heading size="lg">Import {{ $summary['new_transactions'] }} transaction{{ $summary['new_transactions'] !== 1 ? 's' : '' }}?</flux:heading>
+                <flux:heading size="lg">{{ $summary['new_transactions'] ? 'Import ' . $summary['new_transactions'] . ' ' . Str::plural('transaction', $summary['new_transactions']) . '?' : 'Finish without importing any transactions?' }}</flux:heading>
                 <flux:subheading class="mt-2">All remaining new transactions will be added to your account with their assigned categories. Your current filter and checkbox selection don’t change what gets imported.</flux:subheading>
                 <ul class="mt-4 list-disc space-y-2 pl-5 text-sm">
                     @if ($summary['duplicates'] > 0)<li>{{ $summary['duplicates'] }} duplicate {{ Str::plural('entry', $summary['duplicates']) }} will be skipped.</li>@endif
                     @if ($summary['needs_attention'] > 0)<li>{{ $summary['needs_attention'] }} {{ Str::plural('transaction', $summary['needs_attention']) }} will remain uncategorised. You can categorise them later.</li>@endif
-                    @if ($summary['possible_duplicates'] > 0)<li class="font-medium text-amber-800 dark:text-amber-300">{{ $summary['possible_duplicates'] }} possible matching {{ Str::plural('entry', $summary['possible_duplicates']) }} will be included. Go back and remove any extra entries before importing.</li>@endif
+                    @if ($summary['included_matches'] > 0)<li class="font-medium text-amber-800 dark:text-amber-300">{{ $summary['included_matches'] }} possible matching {{ Str::plural('entry', $summary['included_matches']) }} will be included. Go back and remove any extra entries before importing.</li>@endif
                 </ul>
                 <p class="mt-4 text-sm app-muted">After importing, you can edit or remove individual entries on the Transactions page.</p>
             </div>
@@ -268,7 +278,7 @@
             <div class="flex flex-wrap justify-end gap-2">
                 <flux:modal.close><flux:button variant="filled">Back to review</flux:button></flux:modal.close>
                 <flux:button variant="primary" wire:click="commitImport" wire:loading.attr="disabled">
-                    <span wire:loading.remove wire:target="commitImport">Confirm import</span>
+                    <span wire:loading.remove wire:target="commitImport">{{ $summary['new_transactions'] ? 'Confirm import' : 'Finish review' }}</span>
                     <span wire:loading wire:target="commitImport">Importing…</span>
                 </flux:button>
             </div>

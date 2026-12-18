@@ -11,6 +11,36 @@ use Illuminate\Support\Collection;
 final class MonthlyFlow
 {
     /**
+     * The ledger shows every payment. Savings transfers must stay separate from spending.
+     *
+     * @param Collection<int, Transaction> $transactions
+     * @return array{income: int, spending: int, invested: int, savings: int, transfers: int}
+     */
+    public static function ledgerTotals(Collection $transactions): array
+    {
+        $totals = self::totals($transactions);
+        $totals['transfers'] = $transactions->sum(static fn (Transaction $entry): int => self::metric($entry) === null
+            ? Money::normalize($entry->amount)
+            : 0);
+
+        return $totals;
+    }
+
+    /** Savings transfers do not contribute to cash flow a second time. */
+    public static function metric(Transaction $transaction): ?string
+    {
+        if ($transaction->type === Transaction::TYPE_INCOME) {
+            return 'income';
+        }
+
+        return match ($transaction->category?->effectiveExpenseTreatment() ?? Category::TREATMENT_SPENDING) {
+            Category::TREATMENT_INVESTMENT => 'invested',
+            Category::TREATMENT_SPENDING => 'spending',
+            default => null,
+        };
+    }
+
+    /**
      * @param Collection<int, Transaction> $transactions
      * @return array{income: int, spending: int, invested: int, savings: int}
      */
@@ -21,21 +51,12 @@ final class MonthlyFlow
         $invested = 0;
 
         foreach ($transactions as $transaction) {
-            $income += TransactionImpact::incomePennies($transaction);
-            $expense = TransactionImpact::expensePennies($transaction);
-
-            if ($expense === 0) {
-                continue;
-            }
-
-            $treatment = $transaction->category?->effectiveExpenseTreatment() ?? Category::TREATMENT_SPENDING;
-            if ($treatment === Category::TREATMENT_SPENDING) {
-                $spending += $expense;
-            } elseif ($treatment === Category::TREATMENT_INVESTMENT) {
-                $invested += $expense;
-            }
-
-            // Saving transactions document transfers; the remainder already includes them.
+            match (self::metric($transaction)) {
+                'income' => $income += TransactionImpact::incomePennies($transaction),
+                'spending' => $spending += TransactionImpact::expensePennies($transaction),
+                'invested' => $invested += TransactionImpact::expensePennies($transaction),
+                default => null,
+            };
         }
 
         return [

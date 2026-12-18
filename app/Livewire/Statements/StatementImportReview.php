@@ -19,6 +19,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -34,6 +35,10 @@ class StatementImportReview extends Component
 
     /** @var array<int, int> */
     public array $selectedTransactionIds = [];
+
+    /** @var array<int, array{token:string, skip:bool}> */
+    #[Locked]
+    public array $ledgerDecisions = [];
 
     public string $viewFilter = 'all';
 
@@ -108,6 +113,23 @@ class StatementImportReview extends Component
             ->orderBy('created_at')
             ->get();
 
+        $matches = new DuplicateDetector($this->import->user_id)->ledgerMatches($transactions);
+        $this->ledgerDecisions = array_intersect_key($this->ledgerDecisions, $matches);
+        $unresolved = 0;
+        foreach ($transactions as $row) {
+            if (!isset($matches[$row->id])) {
+                continue;
+            }
+
+            $decision = $this->ledgerDecisions[$row->id] ?? null;
+            if (($decision['token'] ?? null) !== $matches[$row->id]['token']) {
+                unset($this->ledgerDecisions[$row->id]);
+                $unresolved++;
+            } elseif ($decision['skip']) {
+                // Preview the choice. Only commit writes it to the staged row.
+                $row->is_duplicate = true;
+            }
+        }
         $summary = [
             'total' => $transactions->count(),
             'duplicates' => $transactions->where('is_duplicate', true)->count(),
@@ -122,7 +144,9 @@ class StatementImportReview extends Component
             ->filter(fn ($rows): bool => $rows->count() > 1)
             ->flatMap(fn ($rows) => $rows->pluck('id'))
             ->all();
+        $possibleDuplicateIds = array_unique([...$possibleDuplicateIds, ...array_keys($matches)]);
         $summary['possible_duplicates'] = count($possibleDuplicateIds);
+        $summary['included_matches'] = $transactions->whereIn('id', $possibleDuplicateIds)->where('is_duplicate', false)->count();
 
         $visibleTransactions = $transactions->filter(fn (ImportedTransaction $importedTransaction): bool => match ($this->viewFilter) {
             'needs_attention' => $needsCategory($importedTransaction),
@@ -144,6 +168,8 @@ class StatementImportReview extends Component
 
         return view('livewire.statements.import-review', [
             'transactions' => $visibleTransactions,
+            'ledgerMatches' => $matches,
+            'unresolved' => $unresolved,
             'summary' => $summary,
             'possibleDuplicateIds' => $possibleDuplicateIds,
             'categorySuggestions' => $this->categorySuggestions($visibleTransactions),
@@ -210,6 +236,13 @@ class StatementImportReview extends Component
             ? -abs((float) ($this->editForm['amount'] ?? 0))
             : abs((float) ($this->editForm['amount'] ?? 0));
 
+        $identityChanged = $normalizedDescription !== Str::squish(Str::upper($importedTransaction->description))
+            || $amount !== (float) $importedTransaction->amount
+            || ($this->editForm['date'] ?? null) !== $importedTransaction->date->toDateString();
+        if ($identityChanged) {
+            unset($this->ledgerDecisions[$importedTransaction->id]);
+        }
+
         $importedTransaction->update([
             'description' => $normalizedDescription,
             'amount' => $amount,
@@ -225,7 +258,9 @@ class StatementImportReview extends Component
             $amount,
             $normalizedDescription,
         );
-        $isDuplicate = $duplicateDetector->isDuplicateExcluding($hash, $importedTransaction->id);
+        $isDuplicate = $identityChanged
+            ? $duplicateDetector->isDuplicateExcluding($hash, $importedTransaction->id)
+            : $importedTransaction->is_duplicate;
         $importedTransaction->update([
             'hash' => $hash,
             'is_duplicate' => $isDuplicate,
@@ -284,6 +319,11 @@ class StatementImportReview extends Component
             ? -abs((float) $importedTransaction->amount)
             : abs((float) $importedTransaction->amount);
 
+        if ($amount === (float) $importedTransaction->amount) {
+            return;
+        }
+
+        unset($this->ledgerDecisions[$transactionId]);
         $importedTransaction->update(['amount' => $amount, 'category_id' => null]);
 
         // Regenerate hash using the explicit $amount var, not the post-update model attribute
@@ -361,6 +401,28 @@ class StatementImportReview extends Component
         return $suggestions;
     }
 
+    public function reviewMatches(): void
+    {
+        $this->viewFilter = 'possible';
+        $this->updatedViewFilter();
+        $this->dispatch('review-matches');
+    }
+
+    public function resolveMatch(int $id, bool $skip): void
+    {
+        $rows = $this->import->importedTransactions()->whereKey($id)->committable()->get();
+        $match = new DuplicateDetector($this->import->user_id)->ledgerMatches($rows)[$id] ?? null;
+        if (!$match) {
+            return;
+        }
+
+        $this->ledgerDecisions[$id] = ['token' => $match['token'], 'skip' => $skip];
+        if ($skip) {
+            $this->deselectTransaction($id);
+        }
+        $this->resetValidation('commit');
+    }
+
     public function commitImport(): void
     {
         if (!$this->import->isParsed()) {
@@ -371,14 +433,14 @@ class StatementImportReview extends Component
 
         try {
             $statementImportCommitter = new StatementImportCommitter($this->import);
-            $success = $statementImportCommitter->commit();
+            $success = $statementImportCommitter->commit($this->ledgerDecisions);
 
             if ($success) {
                 session()->flash('status', 'Transactions imported successfully.');
 
                 $this->redirectRoute('statements.import');
             } else {
-                $this->addError('commit', 'Failed to import transactions. Please try again.');
+                $this->addError('commit', 'Could not import. Review any outstanding matches and try again.');
             }
         } catch (Exception $exception) {
             // Defensive: StatementImportCommitter::commit() catches exceptions internally and returns
@@ -389,7 +451,7 @@ class StatementImportReview extends Component
                 'error' => $exception->getMessage(),
             ]);
 
-            $this->addError('commit', 'Failed to import transactions. Please try again.');
+            $this->addError('commit', 'Could not import. Review any outstanding matches and try again.');
         }
     }
 

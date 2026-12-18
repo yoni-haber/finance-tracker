@@ -117,7 +117,9 @@ to see the bank profile and statement type. Categories are optional
 and can be assigned after importing. Money-in and money-out amounts display
 explicit signs; the statement's net amount excludes skipped duplicates.
 
-Checkboxes control bulk actions only. **Select visible** selects the visible
+Checkboxes control bulk actions only. On smaller screens, tap **Bulk actions**
+in the footer to jump to the selection controls. **Import all** includes new
+transactions across every filter. **Select visible** selects the visible
 non-duplicate rows; **Deselect visible** removes those rows from the selection.
 Changing the review filter clears the selection. Bulk category assignment is
 available only when the selected rows share the same direction (money in or
@@ -128,9 +130,15 @@ Save or cancel an inline edit before changing filters, using bulk actions,
 leaving the review, or importing. The import confirmation covers **all remaining
 new transactions**, regardless of the current filter or checkbox selection.
 It lists skipped duplicates, uncategorised entries and possible matches.
-Possible matches share a date, description and amount within this statement;
-they remain included unless you remove extra entries. Skipped duplicates are
-excluded automatically.
+Matching rows within the same statement remain included unless you remove
+extra entries. Saving an unchanged row preserves that decision.
+
+A match against an existing ledger entry or generated occurrence uses the date,
+signed amount in pennies and description with case and whitespace normalised.
+Skipped occurrences are excluded. Decide whether to **Skip this row** or
+**Import separately** for each ledger match. Choices apply to the current
+review session. The commit checks matches again before writing any records.
+If a match has changed, review it again.
 
 ## Deduplication
 
@@ -138,7 +146,7 @@ Hash input: `userId|date|amount|description` (SHA-1).
 
 A transaction is flagged as a duplicate if its hash (or `original_hash`) matches either:
 - a `Transaction.hash` in the user's permanent history, or
-- a `hash` or `original_hash` on any of the user's `imported_transactions`.
+- a `hash` or `original_hash` in one of the user's other imports.
 
 Duplicates are stored and shown in the review UI but excluded from the commit.
 

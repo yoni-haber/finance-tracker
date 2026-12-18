@@ -42,7 +42,7 @@
                 <div class="flex items-center {{ $loop->last ? '' : 'flex-1' }}">
                     <div class="flex flex-col items-center gap-1">
                         <div class="flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold
-                            {{ $isActive ? 'bg-emerald-600 text-white ring-2 ring-emerald-300' : ($isDone ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400' : 'bg-zinc-100 text-zinc-600 dark:text-zinc-400 dark:bg-zinc-800') }}
+                            {{ $isActive ? 'bg-accent text-accent-foreground ring-2 ring-accent/25' : ($isDone ? 'bg-finance-positive/10 text-finance-positive' : 'bg-zinc-100 text-zinc-600 dark:text-zinc-400 dark:bg-zinc-800') }}
                             {{ $currentStep === -1 && $i === 2 ? 'bg-rose-100 text-rose-600 dark:bg-rose-900/40' : '' }}
                         ">
                             @if ($isDone)
@@ -51,7 +51,7 @@
                                 {{ $i + 1 }}
                             @endif
                         </div>
-                        <span class="text-center text-[10px] font-medium sm:text-xs {{ $isActive ? 'text-emerald-700 dark:text-emerald-400' : ($isDone ? 'text-zinc-600 dark:text-zinc-400' : 'text-zinc-600 dark:text-zinc-400') }}">{{ $label }}</span>
+                        <span class="text-center text-[10px] font-medium sm:text-xs {{ $isActive ? 'text-finance-positive' : 'app-muted' }}">{{ $label }}</span>
                     </div>
                     @if (!$loop->last)
                         <div class="mx-2 h-px flex-1 {{ $isDone ? 'bg-emerald-300 dark:bg-emerald-700' : 'bg-zinc-200 dark:bg-zinc-700' }}"></div>
@@ -79,9 +79,9 @@
     @elseif ($currentImport)
         {{-- Current import status --}}
         <div class="app-card p-4 sm:p-6">
-            <div class="flex items-start justify-between gap-4">
+            <div class="flex flex-col items-start justify-between gap-2 sm:flex-row sm:gap-4">
                 <div class="min-w-0">
-                    <p class="font-semibold text-zinc-900 dark:text-white truncate">{{ $currentImport->original_filename }}</p>
+                    <p class="font-semibold text-app-ink [overflow-wrap:anywhere]">{{ $currentImport->original_filename }}</p>
                     <p class="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">
                         Uploaded {{ $currentImport->created_at->diffForHumans() }}
                         @if ($currentImport->bankProfile)
@@ -142,7 +142,7 @@
         <div class="app-card p-4 sm:p-6">
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <h3 class="text-base font-semibold text-zinc-900 dark:text-white">Upload statement</h3>
+                    <h3 class="text-base font-semibold text-app-ink">Upload statement</h3>
                     <p class="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">Select your profile and upload a CSV or TXT file.</p>
                 </div>
                 <a
@@ -201,7 +201,7 @@
     @endif
 
     @if ($lastCommittedImport)
-        <div class="app-card flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+        <div class="app-card finance-panel flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5" data-finance="income">
             <div><h2 class="font-semibold">Last imported statement</h2><p class="mt-1 text-sm app-muted">{{ $lastCommittedImport->original_filename }} · Imported {{ $lastCommittedImport->updated_at?->format('j M Y') }}</p></div>
             <a class="app-link text-sm" href="{{ route('transactions', ['scope' => 'all', 'import' => $lastCommittedImport->id]) }}" wire:navigate>Review imported transactions ↗</a>
         </div>

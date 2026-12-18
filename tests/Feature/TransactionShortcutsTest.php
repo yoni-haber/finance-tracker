@@ -140,6 +140,6 @@ final class TransactionShortcutsTest extends TestCase
             ->set('searchScope', 'month')->call('setPage', 2)->dispatch('period-changed', month: 11, year: 2026)
             ->assertSet('paginators.page', 1)
             ->assertViewHas('transactions', fn ($rows): bool => $rows->isEmpty())
-            ->call('clearFilters')->assertSet('searchScope', 'history');
+            ->call('clearFilters')->assertSet('searchScope', 'month');
     }
 }

@@ -1112,7 +1112,7 @@ final class TransactionManagerTest extends TestCase
 
         $testable = Livewire::actingAs($user)->test(TransactionManager::class);
         $testable->assertViewHas('transactions', fn ($items): bool => $items->pluck('id')->all() === [$current->id]);
-        $testable->set('search', 'Vintage')
+        $testable->set('searchScope', 'history')->set('search', 'Vintage')
             ->assertSee('1 result · All history through today')
             ->assertDontSee('Excludes future recurring occurrences')
             ->assertDontSee('through today, including recurring occurrences')
@@ -1185,7 +1185,7 @@ final class TransactionManagerTest extends TestCase
         ]);
 
         $testable = Livewire::actingAs($user)->test(TransactionManager::class);
-        $testable->set('search', '   ')
+        $testable->set('searchScope', 'history')->set('search', '   ')
             ->assertDontSee('All history through today')
             ->assertViewHas('transactions', fn ($items): bool => $items->pluck('id')->all() === [$current->id]);
         $testable->set('search', '  coffee  ')
@@ -1208,7 +1208,7 @@ final class TransactionManagerTest extends TestCase
         ]);
 
         Livewire::actingAs($user)->test(TransactionManager::class)
-            ->set('search', 'Travel')
+            ->set('searchScope', 'history')->set('search', 'Travel')
             ->assertViewHas('transactions', fn ($items): bool => $items->total() === 1 && $items->first()->id === $match->id);
     }
 
@@ -1223,7 +1223,7 @@ final class TransactionManagerTest extends TestCase
         ]);
 
         $testable = Livewire::actingAs($user)->test(TransactionManager::class);
-        $testable->set('search', '123')
+        $testable->set('searchScope', 'history')->set('search', '123')
             ->assertViewHas('transactions', fn ($items): bool => $items->total() === 1 && $items->first()->id === $whole->id);
         $testable->set('search', '123.1')
             ->assertViewHas('transactions', fn ($items): bool => $items->total() === 1 && $items->first()->id === $decimal->id);
@@ -1280,7 +1280,7 @@ final class TransactionManagerTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(TransactionManager::class)
-            ->set('search', 'Private ledger entry')
+            ->set('searchScope', 'history')->set('search', 'Private ledger entry')
             ->assertViewHas('transactions', fn ($items): bool => $items->total() === 1 && $items->first()->id === $own->id);
     }
 
@@ -1306,7 +1306,7 @@ final class TransactionManagerTest extends TestCase
 
         $testable = Livewire::actingAs($user)->test(TransactionManager::class);
         $testable
-            ->set('search', 'Travel')
+            ->set('searchScope', 'history')->set('search', 'Travel')
             ->set('filterParentCategory', $parent->id)
             ->set('filterType', Transaction::TYPE_EXPENSE)
             ->assertViewHas('transactions', fn ($items): bool => $items->pluck('id')->all() === [$flight->id, $rail->id]);
@@ -1328,7 +1328,7 @@ final class TransactionManagerTest extends TestCase
 
         Livewire::actingAs($user)
             ->test(TransactionManager::class)
-            ->set('search', '£1,234.50')
+            ->set('searchScope', 'history')->set('search', '£1,234.50')
             ->assertViewHas('transactions', fn ($items): bool => $items->total() === 1 && $items->first()->id === $match->id);
     }
 
@@ -1341,7 +1341,7 @@ final class TransactionManagerTest extends TestCase
             'description' => 'Pasta', 'date' => '2020-01-01',
         ]);
 
-        Livewire::withQueryParams(['search' => 'Pasta', 'category' => $category->id, 'type' => 'expense'])
+        Livewire::withQueryParams(['search' => 'Pasta', 'within' => 'history', 'category' => $category->id, 'type' => 'expense'])
             ->actingAs($user)
             ->test(TransactionManager::class)
             ->assertSet('search', 'Pasta')
@@ -1364,7 +1364,7 @@ final class TransactionManagerTest extends TestCase
         }
 
         $testable = Livewire::actingAs($user)->test(TransactionManager::class);
-        $testable->set('search', 'Searchable')
+        $testable->set('searchScope', 'history')->set('search', 'Searchable')
             ->assertViewHas('transactions', fn ($items): bool => $items->total() === 21 && $items->count() === 20
                 && $items->first()->date->toDateString() === '2024-01-21');
         $testable->call('nextPage')
@@ -1399,11 +1399,11 @@ final class TransactionManagerTest extends TestCase
 
         $testable = Livewire::actingAs($user)->test(TransactionManager::class);
         $testable
-            ->set('search', 'Recurring rent')
+            ->set('searchScope', 'history')->set('search', 'Recurring rent')
             ->assertViewHas('transactions', fn ($items): bool => $items->total() === 3
                 && $items->pluck('date')->map->toDateString()->all() === ['2024-03-01', '2024-02-01', '2024-01-01'])
             ->assertSee('Recurring occurrence')
-            ->assertSee('Edit series')->assertSee('Delete occurrence')
+            ->assertSee('Edit occurrence')->assertSee('Delete occurrence')
             ->assertDontSee('Recurring series · Started')
             ->assertSeeHtml('wire:click="confirmDelete(' . $series->id . ", '2024-03-01')\"");
         $testable->call('confirmDelete', $series->id, '2024-03-01')
@@ -1413,9 +1413,9 @@ final class TransactionManagerTest extends TestCase
             ->assertViewHas('transactions', fn ($items): bool => $items->total() === 2
                 && $items->pluck('date')->map->toDateString()->all() === ['2024-02-01', '2024-01-01']);
 
-        $this->assertDatabaseHas('transactions', ['id' => $series->id, 'date' => '2024-01-01']);
+        $this->assertSame('2024-01-01', $series->refresh()->date->toDateString());
         $this->assertDatabaseCount('transactions', 1);
-        $this->assertDatabaseHas('transaction_exceptions', ['transaction_id' => $series->id, 'date' => '2024-03-01']);
+        $this->assertTrue($series->occurrenceExceptions()->whereDate('date', '2024-03-01')->exists());
         $testable->call('edit', $series->id)->assertSet('date', '2024-01-01');
     }
 
@@ -1456,7 +1456,7 @@ final class TransactionManagerTest extends TestCase
             ->set('filterParentCategory', $category->id)
             ->set('filterType', Transaction::TYPE_EXPENSE);
         foreach (['Rent', 'Housing', '£1,234.50'] as $search) {
-            $testable->set('search', $search)
+            $testable->set('searchScope', 'history')->set('search', $search)
                 ->assertViewHas('transactions', fn ($items): bool => $items->total() === 6
                     && $items->pluck('id')->all() === [$today->id, $series->id, $series->id, $ended->id, $ended->id, $series->id]
                     && $items->pluck('date')->map->toDateString()->all() === [
@@ -1477,7 +1477,7 @@ final class TransactionManagerTest extends TestCase
         ]);
 
         $testable = Livewire::actingAs($user)->test(TransactionManager::class);
-        $testable->set('search', 'payment')
+        $testable->set('searchScope', 'history')->set('search', 'payment')
             ->assertViewHas('transactions', fn ($items): bool => $items->total() === 23 && $items->count() === 20
                 && $items->take(2)->pluck('id')->all() === [$series->id, $oneOff->id]);
         $testable->call('nextPage')
