@@ -53,7 +53,7 @@ final class TransactionEditor
                 }
             }
 
-            if ($series->recurrence_day && ($data['date'] !== $series->date->toDateString() || $series->frequency !== $data['frequency'])) {
+            if ($data['date'] !== $series->date->toDateString() || $series->frequency !== $data['frequency']) {
                 $data['recurrence_day'] = null;
             }
             $series->update($data);

@@ -108,7 +108,7 @@ class NetWorthTracker extends Component
             ],
         );
 
-        if ($this->copiedFromDate !== null && !$this->entryId && $validated['date'] <= $this->copiedFromDate) {
+        if ($this->copiedFromDate !== null && $validated['date'] <= $this->copiedFromDate) {
             $this->addError('save', 'Choose a date after the snapshot you copied.');
 
             return;

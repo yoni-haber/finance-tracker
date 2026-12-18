@@ -18,7 +18,7 @@ final class NetWorthSummary
             ->orderByDesc('date')
             ->orderByDesc('id');
 
-        $entries = (clone $snapshots)->limit(2)->get();
+        $entries = $snapshots->limit(2)->get();
         $latest = $entries->first();
         $previous = $entries->get(1);
         $change = null;

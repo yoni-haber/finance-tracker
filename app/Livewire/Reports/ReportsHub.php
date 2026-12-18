@@ -57,17 +57,21 @@ class ReportsHub extends Component
     /** @var array{labels: list<string>, planned: list<float>, spent: list<float>, hasBudgets: bool} */
     public array $budgetData = ['labels' => [], 'planned' => [], 'spent' => [], 'hasBudgets' => false];
 
+    private function userId(): int
+    {
+        return Auth::user()->id ?? abort(401);
+    }
+
     public function mount(): void
     {
-        $userId = (int) (Auth::id() ?? abort(401));
-        $this->refreshTransactionReports($userId);
+        $this->refreshTransactionReports($this->userId());
     }
 
     #[On('period-changed')]
     public function updateSelectedPeriod(int $month, int $year): void
     {
         $this->applyPeriod(SelectedPeriod::clamp($month, $year));
-        $this->refreshTransactionReports((int) Auth::id());
+        $this->refreshTransactionReports($this->userId());
     }
 
     public function render(): View
@@ -76,19 +80,19 @@ class ReportsHub extends Component
             'detail' => $this->detail,
             'reportPeriod' => $this->selectedPeriod(),
             'past' => $this->selectedPeriod()->startOfMonth()->endOfMonth()->isPast(),
-            'snapshot' => $this->netWorthChartData['labels'] ? NetWorthSummary::forUser((int) Auth::id(), $this->selectedPeriod()->startOfMonth()->endOfMonth()) : null,
+            'snapshot' => $this->netWorthChartData['labels'] ? NetWorthSummary::forUser($this->userId(), $this->selectedPeriod()->startOfMonth()->endOfMonth()) : null,
             'rangeOptions' => $this->rangeOptions(),
         ]);
     }
 
     public function updatedCompareWith(): void
     {
-        $this->refreshTransactionReports((int) (Auth::id() ?? abort(401)));
+        $this->refreshTransactionReports($this->userId());
     }
 
     public function updatedRange(): void
     {
-        $userId = (int) (Auth::id() ?? abort(401));
+        $userId = $this->userId();
 
         if (!array_key_exists($this->range, $this->rangeOptions())) {
             $this->range = '12_months';
@@ -103,7 +107,7 @@ class ReportsHub extends Component
             $this->transactionMode = 'projected';
         }
 
-        $this->refreshTransactionReports((int) (Auth::id() ?? abort(401)));
+        $this->refreshTransactionReports($this->userId());
     }
 
     private function refreshTransactionReports(int $userId): void
@@ -141,14 +145,16 @@ class ReportsHub extends Component
     /** Chart offsets use whole historical months. Comparison links use their displayed cutoff. */
     public function inspect(string $period, string $metric, ?int $categoryId = null): void
     {
-        $userId = (int) (Auth::id() ?? abort(401));
+        $userId = $this->userId();
         abort_unless(in_array($metric, ['income', 'spending', 'invested', 'savings'], true), 404);
         $through = CarbonImmutable::parse($this->comparison['currentThrough']);
         if ($period === 'previous') {
             $through = CarbonImmutable::parse($this->comparison['previousThrough']);
-        } elseif ($period !== 'current' && $period !== '0') {
-            abort_unless(in_array($period, array_map(strval(...), range(1, 11)), true), 404);
-            $through = $through->startOfMonth()->subMonths((int) $period)->endOfMonth();
+        } elseif ($period !== 'current') {
+            abort_unless(in_array($period, array_map(strval(...), range(0, 11)), true), 404);
+            if ($period !== '0') {
+                $through = $through->startOfMonth()->subMonths((int) $period)->endOfMonth();
+            }
         }
         $rows = $this->transactionMode === 'recorded'
             ? TransactionReport::recordedForRange($userId, $through->startOfMonth(), $through)

@@ -10,6 +10,10 @@ use App\Models\Category;
 use App\Models\NetWorthEntry;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Support\Money;
+use App\Support\NetWorthSummary;
+use App\Support\ReportComparison;
+use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -18,6 +22,60 @@ use Tests\TestCase;
 final class ReportComparisonsTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_breakdowns_scope_both_the_rows_and_label_to_the_selected_category(): void
+    {
+        $this->travelTo('2026-12-17 12:00');
+        $user = User::factory()->create();
+        $food = Category::factory()->for($user)->expense()->create(['name' => 'Food']);
+        $user->transactions()->createMany([
+            ['date' => '2026-12-15', 'type' => 'expense', 'amount' => 12, 'category_id' => $food->id],
+            ['date' => '2026-12-16', 'type' => 'expense', 'amount' => 40],
+        ]);
+        $page = Livewire::actingAs($user)->test(ReportsHub::class);
+        $page->call('inspect', 'current', 'spending', $food->id)
+            ->assertViewHas('detail', fn ($d): bool => $d['category'] === 'Food' && $d['totals']['spending'] === 1200);
+        $page->call('inspect', '0', 'spending')
+            ->assertViewHas('detail', fn ($d): bool => $d['category'] === null && $d['totals']['spending'] === 5200);
+        $page->call('inspect', 'previous', 'spending', $food->id)
+            ->assertViewHas('detail', fn ($d): bool => $d['category'] === 'Uncategorised' && $d['entries']->isEmpty());
+    }
+
+    public function test_signed_zero_and_rounded_pennies_and_tenths_agree_with_displayed_figures(): void
+    {
+        $this->assertSame('£0.00', Money::displayPennies(0, true));
+        $this->assertSame('£0.00', Money::displayPennies(0));
+        $user = User::factory()->create();
+        $rows = $user->transactions()->createMany([
+            ['date' => '2026-09-01', 'type' => 'expense', 'amount' => '10.00'],
+            ['date' => '2026-10-01', 'type' => 'expense', 'amount' => '10.00'],
+            ['date' => '2026-11-01', 'type' => 'expense', 'amount' => '10.01'],
+            ['date' => '2026-11-01', 'type' => 'income', 'amount' => '30.00'],
+            ['date' => '2026-12-01', 'type' => 'expense', 'amount' => '10.00'],
+            ['date' => '2026-12-01', 'type' => 'income', 'amount' => '30.00'],
+        ]);
+        $summary = ReportComparison::build($rows, CarbonImmutable::parse('2026-12-31'), 'projected', 'month');
+        $this->assertSame(1000, $summary['averages'][3]['amount']);
+        $this->assertSame(666, $summary['previous']['rate']);
+        $this->assertSame(667, $summary['current']['rate']);
+    }
+
+    public function test_summary_loads_only_the_latest_pair_for_distinct_months_and_rounds_percentages(): void
+    {
+        $this->travelTo('2026-12-17 12:00');
+        $user = User::factory()->create();
+        foreach ([9 => 100, 10 => 150, 11 => 200] as $month => $amount) {
+            NetWorthEntry::factory()->for($user)->create(['date' => "2026-$month-01", 'assets' => $amount]);
+        }
+        $loaded = 0;
+        NetWorthEntry::retrieved(static function () use (&$loaded): void {
+            $loaded++;
+        });
+        $summary = NetWorthSummary::forUser($user->id);
+        $this->assertSame(2, $loaded);
+        $this->assertNotNull($summary['change']);
+        $this->assertSame(33.33, $summary['change']['assets']['percent']);
+    }
 
     public function test_actual_comparison_and_category_details_share_a_cutoff_without_truncating_the_chart(): void
     {

@@ -140,7 +140,6 @@ class BudgetManager extends Component
             'expense_treatment' => $this->newCategoryTreatment,
         ]);
         $this->category_id = $category->id;
-        $this->resetValidation();
     }
 
     public function save(): void

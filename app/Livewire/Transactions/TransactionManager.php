@@ -198,20 +198,19 @@ class TransactionManager extends Component
                     }
                     if ($direction && $amount !== null) {
                         $query->where('type', $direction)->where('amount', $amount);
+                    } else {
+                        $query->where(function (Builder $builder) use ($pattern, $amount): void {
+                            $builder->where('description', 'like', $pattern)
+                                ->orWhereHas('category', function (Builder $builder) use ($pattern): void {
+                                    $builder->where('name', 'like', $pattern)
+                                        ->orWhereHas('parent', fn (Builder $builder) => $builder->where('name', 'like', $pattern));
+                                });
 
-                        return;
+                            if ($amount !== null) {
+                                $builder->orWhere('amount', $amount);
+                            }
+                        });
                     }
-                    $query->where(function (Builder $builder) use ($pattern, $amount): void {
-                        $builder->where('description', 'like', $pattern)
-                            ->orWhereHas('category', function (Builder $builder) use ($pattern): void {
-                                $builder->where('name', 'like', $pattern)
-                                    ->orWhereHas('parent', fn (Builder $builder) => $builder->where('name', 'like', $pattern));
-                            });
-
-                        if ($amount !== null) {
-                            $builder->orWhere('amount', $amount);
-                        }
-                    });
                 })
                 ->orderByDesc('date')
                 ->orderByDesc('id');
@@ -264,19 +263,21 @@ class TransactionManager extends Component
     public function save(): void
     {
         $this->status = '';
+        if ($this->seriesStart) {
+            if (!in_array($this->editScope, $this->occurrenceDate ? ['only', 'future', 'series'] : ['series'], true)) {
+                $this->addError('save', 'Choose which occurrences to change.');
+
+                return;
+            }
+            // A series stays recurring unless we are replacing just one occurrence.
+            $this->is_recurring = $this->editScope !== 'only';
+        }
         $data = $this->validate($this->rules());
         $data['user_id'] = Auth::id();
 
         if (!$data['is_recurring']) {
             $data['frequency'] = null;
             $data['recurring_until'] = null;
-        }
-
-        if ($this->seriesStart && (!in_array($this->editScope, $this->occurrenceDate ? ['only', 'future', 'series'] : ['series'], true)
-            || ($this->editScope !== 'only' && !$data['is_recurring']))) {
-            $this->addError('save', 'Choose which occurrences to change.');
-
-            return;
         }
 
         $saved = TransactionEditor::save($this->transactionId, $this->occurrenceDate, $this->editScope, $data);
@@ -296,15 +297,16 @@ class TransactionManager extends Component
 
     public function viewSavedEntry(): void
     {
-        if (!$this->savedDate || !$this->savedTransactionId) {
+        if (!$this->savedDate) {
             return;
         }
 
+        $user = Auth::user() ?? abort(401);
         $date = CarbonImmutable::parse($this->savedDate);
         $this->clearFilters();
         $this->updateSelectedPeriod($date->month, $date->year);
         $this->dispatch('reveal-saved-entry');
-        Auth::user()?->setSelectedPeriod($date->month, $date->year);
+        $user->setSelectedPeriod($date->month, $date->year);
         $this->dispatch('period-changed', month: $date->month, year: $date->year)->to(PeriodSelector::class);
     }
 

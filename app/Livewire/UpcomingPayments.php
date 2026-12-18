@@ -145,7 +145,7 @@ class UpcomingPayments extends Component
         $this->recordingId = $id;
         $this->recordingDue = $expectedDue;
         $this->recordingName = $payment->name;
-        $this->paidAmount = (string) $payment->amount;
+        $this->paidAmount = $payment->amount;
         $this->paidOn = today()->toDateString();
         $this->paidCategory = null;
         $this->dispatch('open-record-payment');
