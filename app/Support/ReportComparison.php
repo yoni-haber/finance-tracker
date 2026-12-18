@@ -35,16 +35,17 @@ final class ReportComparison
 
         // Keep calendar windows fixed. A month with income but no spending
         // contributes zero, while a month without records has no observation.
+        $windows = [3, 6, 12];
         $averages = [];
         $sum = 0;
         $count = 0;
-        for ($offset = 1; $offset <= 12; $offset++) {
+        foreach (range(1, max($windows)) as $offset) {
             $rows = $groups->get($month->subMonths($offset)->format('M Y'));
             if ($rows !== null) {
                 $sum += MonthlyFlow::totals($rows)['spending'];
                 $count++;
             }
-            if (in_array($offset, [3, 6, 12], true)) {
+            if (in_array($offset, $windows, true)) {
                 $averages[$offset] = ['count' => $count, 'amount' => $count ? (int) round($sum / $count) : null];
             }
         }

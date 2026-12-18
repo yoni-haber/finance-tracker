@@ -72,6 +72,50 @@ final class DailyUseTest extends TestCase
         $this->assertDatabaseCount('net_worth_entries', 2);
     }
 
+    public function test_changing_the_date_clears_only_the_snapshot_conflict_error(): void
+    {
+        $tracker = new NetWorthTracker();
+        $tracker->addError('save', 'A snapshot already exists on this date.');
+        $tracker->addError('newAssetAmount', 'Enter an amount.');
+        $tracker->updatedDate();
+
+        $this->assertFalse($tracker->getErrorBag()->has('save'));
+        $this->assertTrue($tracker->getErrorBag()->has('newAssetAmount'));
+    }
+
+    public function test_resolving_a_match_clears_the_commit_error_without_dismissing_other_feedback(): void
+    {
+        $this->expense('2026-12-10', 'Travel', 25);
+        $import = BankStatementImport::factory()->for($this->user)->parsed()->create();
+        $row = $this->stage($import, 'TRAVEL', -25);
+        $review = new StatementImportReview();
+        $review->mount($import->id);
+        $review->addError('commit', 'Review any outstanding matches.');
+        $review->addError('bulk_assign', 'Choose a category.');
+        $review->resolveMatch($row->id, true);
+
+        $this->assertFalse($review->getErrorBag()->has('commit'));
+        $this->assertTrue($review->getErrorBag()->has('bulk_assign'));
+    }
+
+    public function test_editing_only_the_amount_or_date_rechecks_matches_against_other_files(): void
+    {
+        $prior = BankStatementImport::factory()->for($this->user)->parsed()->create();
+        $this->stage($prior, 'TRAVEL', -25);
+        $this->stage($prior, 'LUNCH', -12);
+        $import = BankStatementImport::factory()->for($this->user)->parsed()->create();
+        $travel = $this->stage($import, 'TRAVEL', -24);
+        $lunch = $this->stage($import, 'LUNCH', -12);
+        $lunch->update(['date' => '2026-12-09']);
+        $review = Livewire::test(StatementImportReview::class, ['importId' => $import->id]);
+        $review->call('editTransaction', $travel->id)->set('editForm.amount', '25')
+            ->call('updateTransaction')->assertHasNoErrors();
+        $this->assertTrue($travel->refresh()->is_duplicate);
+        $review->call('editTransaction', $lunch->id)->set('editForm.date', '2026-12-10')
+            ->call('updateTransaction')->assertHasNoErrors();
+        $this->assertTrue($lunch->refresh()->is_duplicate);
+    }
+
     public function test_review_requires_choices_for_existing_payments_and_rechecks_before_importing(): void
     {
         Storage::fake(BankStatementConfig::statementsDisk());
@@ -332,7 +376,8 @@ final class DailyUseTest extends TestCase
         $review = Livewire::test(StatementImportReview::class, ['importId' => $import->id]);
         $review->assertViewHas('unresolved', 1);
         $review->call('resolveMatch', $row->id, false)
-            ->call('updateCategory', $row->id, $category->id)->call('updateType', $row->id, 'expense')
+            ->call('editTransaction', $row->id)->set('editForm.category_id', $category->id)
+            ->call('updateTransaction')->assertHasNoErrors()->call('updateType', $row->id, 'expense')
             ->assertViewHas('unresolved', 0)->assertViewHas('summary', fn ($s): bool => $s['included_matches'] === 1);
         $this->assertSame($category->id, $row->refresh()->category_id);
         $review->call('editTransaction', $row->id)->set('editForm.amount', '10')->call('updateTransaction')

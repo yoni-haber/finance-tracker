@@ -96,7 +96,10 @@ readonly class DuplicateDetector
         $ledger = TransactionReport::projectedForRange($this->userId, $pending->min('date'), $pending->max('date'));
         $index = [];
         foreach ($ledger as $entry) {
-            $amount = Money::normalize($entry->amount) * ($entry->type === Transaction::TYPE_EXPENSE ? -1 : 1);
+            $amount = Money::normalize($entry->amount);
+            if ($entry->type === Transaction::TYPE_EXPENSE) {
+                $amount = -$amount;
+            }
             $key = $this->matchKey($entry->date, $amount, (string) $entry->description);
             $index[$key] = ['token' => $entry->id . '-' . $key, 'recurring' => $entry->is_recurring];
         }
