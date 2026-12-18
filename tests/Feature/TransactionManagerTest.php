@@ -1284,7 +1284,7 @@ final class TransactionManagerTest extends TestCase
         }
 
         $testable = Livewire::actingAs($user)->test(TransactionManager::class);
-        $testable->set('search', 'Marker')->call('nextPage');
+        $testable->set('searchScope', 'history')->set('search', 'Marker')->call('nextPage');
         $testable->assertSet('paginators.page', 2);
 
         $testable->set('type', Transaction::TYPE_EXPENSE)
@@ -1292,10 +1292,13 @@ final class TransactionManagerTest extends TestCase
             ->set('date', '2024-06-15')
             ->set('description', 'Marker newest')
             ->call('save');
-        $testable->assertHasNoErrors()->assertSet('paginators.page', 1);
+        $testable->assertHasNoErrors()->assertSet('paginators.page', 1)->assertSee('View saved entry');
 
-        $testable->call('nextPage');
-        $testable->assertSet('paginators.page', 2);
+        // Browser history restores the paginator property directly, bypassing nextPage().
+        $testable->set('paginators.page', 2)
+            ->assertSet('savedTransactionId', null)->assertSet('savedDate', null)
+            ->assertViewHas('transactions', fn ($items): bool => $items->currentPage() === 2 && $items->count() === 2)
+            ->assertDontSeeHtml('data-action-feedback');
         $testable->call('confirmDelete', $oldest->id)->call('delete');
         $testable->assertSet('paginators.page', 1);
 
