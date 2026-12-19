@@ -8,6 +8,7 @@ use App\Models\Category;
 use App\Models\PlannedPayment;
 use App\Models\Transaction;
 use App\Support\PlannedPayments;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -54,13 +55,16 @@ class UpcomingPayments extends Component
 
     public string $status = '';
 
-    public ?int $statusUndoId = null;
+    public string $notice = '';
+
+    /** @var array{id: int, name: string, due: string}|null */
+    #[Locked]
+    public ?array $undoPayment = null;
 
     public function openCreate(): void
     {
         $this->resetForm();
-        $this->status = '';
-        $this->statusUndoId = null;
+        $this->clearFeedback();
         $this->due_on = today()->toDateString();
         $this->dispatch('open-planned-payment-modal');
     }
@@ -69,8 +73,7 @@ class UpcomingPayments extends Component
     {
         $plannedPayment = $this->ownedPayment($id);
         $this->resetForm();
-        $this->status = '';
-        $this->statusUndoId = null;
+        $this->clearFeedback();
         $this->editingId = $id;
         $this->name = $plannedPayment->name;
         $this->note = $plannedPayment->note;
@@ -121,7 +124,7 @@ class UpcomingPayments extends Component
             $this->status = 'Payment plan updated.';
         }
 
-        $this->statusUndoId = null;
+        $this->undoPayment = null;
         $this->resetForm();
         $this->dispatch('close-planned-payment-modal');
     }
@@ -134,9 +137,9 @@ class UpcomingPayments extends Component
     public function openRecord(int $id, string $expectedDue): void
     {
         $payment = $this->ownedPayment($id);
+        $this->clearFeedback();
         if ($payment->nextDueDate()?->toDateString() !== $expectedDue) {
-            $this->status = 'This payment has already moved to another date.';
-            $this->statusUndoId = null;
+            $this->showCurrentSchedule($payment);
 
             return;
         }
@@ -175,10 +178,13 @@ class UpcomingPayments extends Component
     /** @param array{date: string, amount: string, category_id: ?int}|null $expense */
     private function complete(int $id, string $expectedDue, ?array $expense = null): void
     {
-        $completed = DB::transaction(function () use ($id, $expectedDue, $expense): bool {
+        $this->clearFeedback();
+        DB::transaction(function () use ($id, $expectedDue, $expense): void {
             $payment = PlannedPayment::where('user_id', Auth::id())->lockForUpdate()->findOrFail($id);
             if ($payment->nextDueDate()?->toDateString() !== $expectedDue) {
-                return false;
+                $this->showCurrentSchedule($payment);
+
+                return;
             }
 
             if ($expense !== null) {
@@ -191,28 +197,34 @@ class UpcomingPayments extends Component
             }
 
             $payment->increment('completed_occurrences');
-
-            return true;
+            $this->status = $expense === null ? 'Payment marked done.' : 'Payment marked done and transaction recorded.';
+            $this->undoPayment = $expense === null ? ['id' => $id, 'name' => $payment->name, 'due' => $expectedDue] : null;
         });
-        $this->status = $completed ? ($expense === null ? 'Payment marked done.' : 'Payment marked done and transaction recorded.') : 'This payment has already moved to another date.';
-        $this->statusUndoId = $completed && $expense === null ? $id : null;
     }
 
     public function undo(int $id): void
     {
-        DB::transaction(function () use ($id): void {
+        $undo = $this->undoPayment;
+        abort_unless($undo && $undo['id'] === $id, 404);
+        $this->clearFeedback();
+        DB::transaction(function () use ($id, $undo): void {
             $payment = PlannedPayment::where('user_id', Auth::id())->lockForUpdate()->findOrFail($id);
-            if ($payment->completed_occurrences > 0) {
-                $payment->decrement('completed_occurrences');
+            // A second tab may have advanced the same plan since Mark done.
+            if ($payment->completed_occurrences === 0 || $payment->dueDateForOccurrence($payment->completed_occurrences - 1)->toDateString() !== $undo['due']) {
+                $this->showCurrentSchedule($payment);
+
+                return;
             }
+            $payment->decrement('completed_occurrences');
+            $this->status = 'Payment plan restored.';
         });
-        $this->status = 'Payment plan restored.';
-        $this->statusUndoId = null;
+        $this->undoPayment = null;
     }
 
     public function confirmDelete(int $id): void
     {
         $plannedPayment = $this->ownedPayment($id);
+        $this->clearFeedback();
         $this->deletingId = $id;
         $this->deletingName = $plannedPayment->name;
         $this->dispatch('open-delete-planned-payment-modal');
@@ -227,8 +239,21 @@ class UpcomingPayments extends Component
         $this->ownedPayment($this->deletingId)->delete();
         $this->resetDelete();
         $this->status = 'Payment plan deleted.';
-        $this->statusUndoId = null;
+        $this->undoPayment = null;
         $this->dispatch('close-delete-planned-payment-modal');
+    }
+
+    private function clearFeedback(): void
+    {
+        $this->reset('status', 'notice');
+    }
+
+    private function showCurrentSchedule(PlannedPayment $payment): void
+    {
+        $next = $payment->nextDueDate();
+        $this->notice = $next instanceof CarbonImmutable
+            ? "{$payment->name} has already moved. Next payment due " . $next->format('j M Y') . '.'
+            : "{$payment->name} has already been completed.";
     }
 
     public function resetForm(): void

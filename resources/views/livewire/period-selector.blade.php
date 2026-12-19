@@ -1,4 +1,4 @@
-<div class="w-fit max-w-full">
+<div class="app-period-controls w-fit max-w-full">
     <div class="flex flex-wrap items-center gap-1 min-[25rem]:gap-2">
         <button
             type="button"

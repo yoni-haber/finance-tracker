@@ -32,19 +32,19 @@
         <div class="sm:hidden">
             <p class="mt-1 text-sm tabular-nums app-muted">{{ $summary['total'] }} {{ Str::plural('transaction', $summary['total']) }} · {{ $summary['new_transactions'] }} to import · {{ $summary['duplicates'] }} {{ Str::plural('duplicate', $summary['duplicates']) }}</p>
             <p class="mt-3 flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-                {{ $netLabel }} <span class="text-lg font-semibold tabular-nums finance-ink">{{ $netAmount }}</span>
+                {{ $netLabel }} <span data-figure="mobile-net" class="text-lg font-semibold tabular-nums finance-ink">{{ $netAmount }}</span>
             </p>
         </div>
         <dl class="mt-5 hidden gap-x-5 gap-y-4 border-t border-app-border pt-4 sm:grid sm:grid-cols-4">
             @foreach (['Total transactions' => $summary['total'], 'To import' => $summary['new_transactions'], 'Skipped duplicates' => $summary['duplicates']] as $label => $count)
                 <div>
                     <dt class="text-sm app-muted">{{ $label }}</dt>
-                    <dd class="mt-1 text-xl font-semibold tabular-nums {{ $loop->last ? 'app-muted' : '' }}">{{ $count }}</dd>
+                    <dd data-figure="count-{{ $loop->index }}" class="mt-1 text-xl font-semibold tabular-nums {{ $loop->last ? 'app-muted' : '' }}">{{ $count }}</dd>
                 </div>
             @endforeach
             <div>
                 <dt class="text-sm app-muted">{{ $netLabel }}</dt>
-                <dd class="mt-1 text-xl font-semibold tabular-nums finance-ink">{{ $netAmount }}</dd>
+                <dd data-figure="net" class="mt-1 text-xl font-semibold tabular-nums finance-ink">{{ $netAmount }}</dd>
             </div>
         </dl>
         <div class="mt-1 flex flex-wrap items-start justify-between gap-x-3 max-[23rem]:flex-col sm:mt-3 sm:items-center sm:gap-x-4">
@@ -72,7 +72,7 @@
                         <option value="">Choose category</option>
                         <x-transaction-category-options :categories="$categories->where('type', $bulkSelectionType)" />
                     </select>
-                    <button type="button" wire:click="confirmBulkDelete" @disabled($isEditing) class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50 dark:text-rose-400 dark:hover:bg-rose-950">Remove selected</button>
+                    <button type="button" wire:click="confirmBulkDelete" @disabled($isEditing) class="app-link inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50 dark:text-rose-400 dark:hover:bg-rose-950">Remove selected</button>
                 </div>
             </div>
             @if (!$bulkSelectionType)<p class="mt-2 text-sm app-muted">Select money-in or money-out transactions separately to assign a category. You can still remove them together.</p>@endif
@@ -92,7 +92,13 @@
                 </select>
                 <div class="mt-4 hidden w-full flex-wrap gap-2 sm:flex" role="group" aria-label="Filter imported transactions">
                     @foreach ($reviewFilters as $filterValue => [$filterLabel, $filterCount])
-                        <button type="button" wire:click="$set('viewFilter', '{{ $filterValue }}')" @disabled($isEditing) data-review-filter="{{ $filterValue }}" aria-pressed="{{ $viewFilter === $filterValue ? 'true' : 'false' }}" class="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-50 {{ $viewFilter === $filterValue ? 'bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-700 dark:hover:bg-emerald-600' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700' }}">
+                        <button type="button" wire:click="$set('viewFilter', '{{ $filterValue }}')" @disabled($isEditing) data-review-filter="{{ $filterValue }}"
+                                aria-pressed="{{ $viewFilter === $filterValue ? 'true' : 'false' }}"
+                                @class([
+                                    'inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-50',
+                                    'bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-700 dark:hover:bg-emerald-600' => $viewFilter === $filterValue,
+                                    'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700' => $viewFilter !== $filterValue,
+                                ])>
                             {{ $filterLabel }} <span class="tabular-nums">{{ $filterCount }}</span>
                         </button>
                     @endforeach
@@ -123,8 +129,13 @@
         </div>
         <ul class="divide-y divide-app-border">
             @forelse ($transactions as $transaction)
-                @php $rowType = $transaction->amount < 0 ? Transaction::TYPE_EXPENSE : Transaction::TYPE_INCOME; @endphp
-                <li wire:key="import-row-{{ $transaction->id }}" data-import-row="{{ $transaction->id }}" class="min-w-0 px-4 py-4 sm:px-6 {{ $transaction->is_duplicate ? 'bg-zinc-50 dark:bg-zinc-900/50' : '' }}">
+                @php
+                    $rowType = $transaction->amount < 0 ? Transaction::TYPE_EXPENSE : Transaction::TYPE_INCOME;
+                    $rowAmount = Money::displayPennies(Money::normalize($transaction->amount), true);
+                    $rowLabel = $transaction->description . ' · ' . $transaction->date->format('j M Y')
+                        . ' · ' . $rowAmount . ' · Row ' . $loop->iteration;
+                @endphp
+                <li wire:key="import-row-{{ $transaction->id }}" data-import-row="{{ $transaction->id }}" tabindex="-1" class="min-w-0 px-4 py-4 sm:px-6 {{ $transaction->is_duplicate ? 'bg-zinc-50 dark:bg-zinc-900/50' : '' }}">
                     @if ($editingTransactionId === $transaction->id)
                         <form wire:submit="updateTransaction" class="space-y-4" x-data x-init="$nextTick(() => $refs.description.focus())">
                             <h3 class="font-semibold">Edit transaction</h3>
@@ -169,7 +180,7 @@
                                 <span aria-hidden="true"></span>
                             @else
                                 <label class="flex min-h-11 w-10 cursor-pointer items-center justify-center">
-                                    <input type="checkbox" wire:model.live="selectedTransactionIds" value="{{ $transaction->id }}" @disabled($isEditing) aria-label="Select {{ $transaction->description }}" class="size-4 rounded border-zinc-300 text-emerald-600 accent-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-600 dark:border-zinc-600">
+                                    <input type="checkbox" wire:model.live="selectedTransactionIds" value="{{ $transaction->id }}" @disabled($isEditing) aria-label="Select {{ $rowLabel }}" class="size-4 rounded border-zinc-300 text-emerald-600 accent-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-600 dark:border-zinc-600">
                                 </label>
                             @endif
                             <div class="min-w-0">
@@ -182,7 +193,7 @@
                                 @endif
                             </div>
                             <div class="pt-0.5 text-right xl:pt-0">
-                                <p class="whitespace-nowrap text-sm font-semibold tabular-nums {{ $rowType === Transaction::TYPE_INCOME ? 'text-finance-positive' : 'text-finance-negative' }}">{{ $rowType === Transaction::TYPE_INCOME ? '+' : '−' }}{{ Money::format(abs($transaction->amount)) }}</p>
+                                <p class="whitespace-nowrap text-sm font-semibold tabular-nums {{ $rowType === Transaction::TYPE_INCOME ? 'text-finance-positive' : 'text-finance-negative' }}">{{ $rowAmount }}</p>
                                 <p class="mt-1 whitespace-nowrap text-xs app-muted">{{ $rowType === Transaction::TYPE_INCOME ? 'Money in' : 'Money out' }}</p>
                             </div>
                             @if ($transaction->is_duplicate)
@@ -190,7 +201,7 @@
                             @else
                                 <div class="col-span-3 min-w-0 xl:col-span-1">
                                     <label for="category-{{ $transaction->id }}" class="mb-1 block text-xs app-muted xl:sr-only">Category (optional)</label>
-                                    <select id="category-{{ $transaction->id }}" wire:change="updateCategory({{ $transaction->id }}, $event.target.value)" @disabled($isEditing) aria-label="Category for {{ $transaction->description }}" class="app-field w-full min-w-0 text-sm">
+                                    <select id="category-{{ $transaction->id }}" wire:change="updateCategory({{ $transaction->id }}, $event.target.value)" @disabled($isEditing) aria-label="Category for {{ $rowLabel }}" class="app-field w-full min-w-0 text-sm">
                                         <option value="" @selected($transaction->category_id === null)>Uncategorised</option>
                                         <x-transaction-category-options :categories="$categories->where('type', $rowType)" :selected="$transaction->category_id" />
                                     </select>
@@ -199,12 +210,12 @@
                                     @endif
                                 </div>
                                 <div class="col-span-3 flex justify-end gap-4 text-sm xl:col-span-1 xl:gap-3">
-                                    <button type="button" wire:click="editTransaction({{ $transaction->id }})" @disabled($isEditing) class="app-link inline-flex min-h-11 items-center">Edit</button>
-                                    <button type="button" wire:click="confirmDeleteTransaction({{ $transaction->id }})" @disabled($isEditing) class="inline-flex min-h-11 items-center font-medium text-rose-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50 dark:text-rose-400">Remove</button>
+                                    <button type="button" wire:click="editTransaction({{ $transaction->id }})" aria-label="Edit {{ $rowLabel }}" @disabled($isEditing) class="app-link inline-flex min-h-11 items-center">Edit</button>
+                                    <button type="button" wire:click="confirmDeleteTransaction({{ $transaction->id }})" aria-label="Remove {{ $rowLabel }}" @disabled($isEditing) class="app-link inline-flex min-h-11 items-center font-medium text-rose-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50 dark:text-rose-400">Remove</button>
                                 </div>
                             @endif
                             @if (isset($ledgerMatches[$transaction->id]))
-                                <div class="col-span-full flex flex-wrap items-center gap-x-5 rounded-xl bg-zinc-50 px-3 pt-3 sm:py-1 xl:col-start-2 dark:bg-zinc-800" role="group" aria-label="Review match for {{ $transaction->description }}">
+                                <div class="col-span-full flex flex-wrap items-center gap-x-5 rounded-xl bg-zinc-50 px-3 pt-3 sm:py-1 xl:col-start-2 dark:bg-zinc-800" role="group" aria-label="Review match for {{ $rowLabel }}">
                                     @php $decision = $ledgerDecisions[$transaction->id] ?? null; @endphp
                                     <p class="text-sm font-semibold text-finance-warning">{{ $ledgerMatches[$transaction->id]['recurring'] ? 'Matches a recurring payment' : 'Matches a ledger entry' }}</p>
                                     <div class="flex flex-wrap items-center gap-x-4 text-sm">
@@ -241,8 +252,14 @@
             @if ($unresolved)
                 <button type="button" wire:click="reviewMatches" @disabled($isEditing) class="app-link min-h-11 text-left">Review {{ $unresolved }} ledger {{ Str::plural('match', $unresolved) }}</button>
             @elseif ($summary['new_transactions'] > 0)
-                <p class="font-semibold"><span class="sm:hidden">{{ $isEditing ? 'Finish editing first' : 'Across all filters' }}</span><span class="hidden sm:inline">{{ $summary['new_transactions'] }} new transaction{{ $summary['new_transactions'] !== 1 ? 's' : '' }} will be imported.</span></p>
-                <p class="mt-1 hidden app-muted sm:block">{{ $isEditing ? 'Save or cancel your changes to continue.' : 'All remaining new transactions are included, across every filter.' }}</p>
+                <p class="font-semibold"><span class="sm:hidden">{{ $isEditing ? 'Finish editing first' : 'All filters included' }}</span><span class="hidden sm:inline">{{ $summary['new_transactions'] }} new transaction{{ $summary['new_transactions'] !== 1 ? 's' : '' }} will be imported.</span></p>
+                <p class="mt-1 hidden app-muted sm:block">{{ $isEditing ? 'Save or cancel your changes to continue.' : 'All filters are included. Selecting rows only affects bulk actions.' }}</p>
+                @if ($summary['included_matches'] > 0)
+                    <button type="button" wire:click="reviewMatches" data-included-matches @disabled($isEditing)
+                            class="app-link inline-flex min-h-11 items-center text-left text-xs text-finance-warning underline sm:text-sm">
+                        {{ $summary['included_matches'] }} possible {{ Str::plural('match', $summary['included_matches']) }} included
+                    </button>
+                @endif
             @else
                 <p class="font-semibold">No new transactions to import.</p>
                 <p class="mt-1 app-muted">{{ $summary['duplicates'] > 0 ? 'All remaining entries are skipped duplicates.' : 'Return to imports to upload another statement.' }}</p>

@@ -11,7 +11,7 @@
                 <div class="flex items-baseline justify-between gap-2 sm:block">
                     <dt class="text-sm app-muted">Last {{ $window }} months</dt>
                     <dd class="text-right sm:mt-1 sm:text-left">
-                        <span class="font-semibold tabular-nums">{{ $average['amount'] === null ? '—' : Money::displayPennies($average['amount']) }}</span>
+                        <span data-figure="average-{{ $window }}" class="font-semibold tabular-nums">{{ $average['amount'] === null ? '—' : Money::displayPennies($average['amount']) }}</span>
                         @if ($average['count'] < $window)
                             <span class="block text-xs app-muted">{{ $average['count'] }} of {{ $window }} months</span>
                         @endif

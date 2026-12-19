@@ -12,7 +12,7 @@
         <div class="grid grid-cols-1 gap-3 min-[23rem]:grid-cols-2 md:grid-cols-3">
             <div class="app-card finance-panel min-[23rem]:col-span-2 min-w-0 p-4 md:col-span-1" @if ($latestEntry) data-finance="{{ $latestEntry->net_worth < 0 ? 'spending' : 'income' }}" @endif>
                 <p class="finance-ink text-sm font-semibold">Latest net worth</p>
-                <p class="mt-2 break-words text-2xl font-semibold tabular-nums {{ $latestEntry && \App\Support\Money::normalize($latestEntry->net_worth) < 0 ? 'text-finance-negative' : ($latestEntry ? 'text-finance-positive' : 'app-muted') }}">{{ $latestEntry ? \App\Support\Money::format($latestEntry->net_worth) : '—' }}</p>
+                <p data-figure="net-worth" class="mt-2 break-words text-2xl font-semibold tabular-nums {{ $latestEntry && \App\Support\Money::normalize($latestEntry->net_worth) < 0 ? 'text-finance-negative' : ($latestEntry ? 'text-finance-positive' : 'app-muted') }}">{{ $latestEntry ? \App\Support\Money::format($latestEntry->net_worth) : '—' }}</p>
                 @if ($snapshotChange)
                     <p class="mt-1 text-sm"><x-snapshot-change :change="$snapshotChange" /></p>
                 @endif
@@ -20,7 +20,7 @@
             @foreach (['assets' => 'Assets', 'liabilities' => 'Liabilities'] as $metric => $label)
                 <div class="app-card finance-panel min-w-0 p-4" @if ($latestEntry) data-finance="{{ $metric === 'assets' ? 'income' : 'spending' }}" @endif>
                     <p class="finance-ink text-sm font-semibold">{{ $label }}</p>
-                    <p class="mt-2 break-words text-xl font-semibold tabular-nums {{ $latestEntry ? ($metric === 'assets' ? 'text-finance-positive' : 'text-finance-negative') : 'app-muted' }} sm:text-2xl">{{ $latestEntry ? \App\Support\Money::format($latestEntry->$metric) : '—' }}</p>
+                    <p data-figure="{{ $metric }}" class="mt-2 break-words text-xl font-semibold tabular-nums {{ $latestEntry ? ($metric === 'assets' ? 'text-finance-positive' : 'text-finance-negative') : 'app-muted' }} sm:text-2xl">{{ $latestEntry ? \App\Support\Money::format($latestEntry->$metric) : '—' }}</p>
                     @if ($snapshotChange)
                         <p class="mt-1 text-sm"><x-snapshot-change :change="$snapshotChange" :metric="$metric" /></p>
                     @endif
@@ -99,14 +99,24 @@
         </div>
         <div class="divide-y divide-app-border md:hidden">
             @forelse ($entries as $entry)
-                <article class="p-4" x-data="{ expanded: false }">
-                    <div class="flex items-start justify-between gap-3"><div><p class="font-semibold">{{ $entry->date->format('j M Y') }}</p><p class="mt-1 text-sm app-muted">Assets {{ \App\Support\Money::format($entry->assets) }} · Liabilities {{ \App\Support\Money::format($entry->liabilities) }}</p></div><p class="shrink-0 font-semibold tabular-nums {{ \App\Support\Money::normalize($entry->net_worth) < 0 ? 'text-finance-negative' : 'text-finance-positive' }}">{{ \App\Support\Money::format($entry->net_worth) }}</p></div>
-                    <button type="button" x-on:click="expanded = !expanded" x-bind:aria-expanded="expanded.toString()" class="app-link mt-3 inline-flex min-h-11 items-center text-sm" x-text="expanded ? 'Hide details' : 'Show details'"></button>
-                    <div x-show="expanded" x-cloak class="mt-3 grid grid-cols-2 gap-3 border-t border-app-border pt-3 text-xs">
+                <article wire:key="mobile-snapshot-{{ $entry->id }}" class="px-4 pt-3 pb-1 tabular-nums" x-data="{ expanded: false }">
+                    <div class="flex flex-wrap items-baseline justify-between gap-x-3 text-sm font-semibold">
+                        <h3>{{ $entry->date->format('j M Y') }}</h3>
+                        <p class="{{ \App\Support\Money::normalize($entry->net_worth) < 0 ? 'text-finance-negative' : 'text-finance-positive' }}">{{ \App\Support\Money::format($entry->net_worth) }}</p>
+                    </div>
+                    <div class="mt-1 flex flex-wrap justify-between gap-x-3 text-xs app-muted">
+                        <span>Assets {{ \App\Support\Money::format($entry->assets) }}</span>
+                        <span>Liabilities {{ \App\Support\Money::format($entry->liabilities) }}</span>
+                    </div>
+                    <div class="mt-1 flex flex-wrap items-center gap-x-3 text-sm">
+                        <button type="button" x-on:click="expanded = !expanded" x-bind:aria-expanded="expanded.toString()" aria-controls="snapshot-{{ $entry->id }}" class="app-link mr-auto min-h-11" x-text="expanded ? 'Hide details' : 'Show details'"></button>
+                        <button type="button" wire:click="edit({{ $entry->id }})" aria-label="Edit snapshot from {{ $entry->date->format('j M Y') }}" class="app-link min-h-11 min-w-11">Edit</button>
+                        <button type="button" wire:click="confirmDelete({{ $entry->id }})" aria-label="Delete snapshot from {{ $entry->date->format('j M Y') }}" class="app-link min-h-11 min-w-11 text-finance-negative">Delete</button>
+                    </div>
+                    <div id="snapshot-{{ $entry->id }}" x-show="expanded" x-cloak class="pb-3 grid grid-cols-2 gap-3 border-t border-app-border pt-3 text-xs">
                         <div><p class="font-semibold text-finance-positive">Assets</p>@foreach ($entry->lineItems->where('type', 'asset') as $item)<p class="mt-1 break-words app-muted">{{ $item->category }} · {{ \App\Support\Money::format($item->amount) }}</p>@endforeach</div>
                         <div><p class="font-semibold text-finance-negative">Liabilities</p>@foreach ($entry->lineItems->where('type', 'liability') as $item)<p class="mt-1 break-words app-muted">{{ $item->category }} · {{ \App\Support\Money::format($item->amount) }}</p>@endforeach</div>
                     </div>
-                    <div class="mt-3 flex gap-4 text-sm"><button type="button" wire:click="edit({{ $entry->id }})" aria-label="Edit snapshot from {{ $entry->date->format('j M Y') }}" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center">Edit</button><button type="button" wire:click="confirmDelete({{ $entry->id }})" aria-label="Delete snapshot from {{ $entry->date->format('j M Y') }}" class="inline-flex min-h-11 min-w-11 items-center justify-center font-medium text-finance-negative">Delete</button></div>
                 </article>
             @empty
                 <p class="app-empty m-4">No snapshots yet. Add your current assets and liabilities to start tracking net worth.</p>
@@ -214,7 +224,7 @@
                                                 @else
                                                     <button type="button" wire:click="editAssetLine({{ $index }})" class="inline-flex min-h-11 min-w-11 items-center justify-center text-xs font-medium text-blue-600 sm:min-h-0 sm:min-w-0">Edit</button>
                                                 @endif
-                                                <button type="button" wire:click="removeAssetLine({{ $index }})" class="inline-flex min-h-11 min-w-11 items-center justify-center text-xs font-medium text-rose-600 sm:min-h-0 sm:min-w-0">Delete</button>
+                                                <button type="button" wire:click="removeAssetLine({{ $index }})" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center text-xs font-medium text-rose-600 sm:min-h-0 sm:min-w-0">Delete</button>
                                             </td>
                                         </tr>
                                     @empty
@@ -285,7 +295,7 @@
                                                 @else
                                                     <button type="button" wire:click="editLiabilityLine({{ $index }})" class="inline-flex min-h-11 min-w-11 items-center justify-center text-xs font-medium text-blue-600 sm:min-h-0 sm:min-w-0">Edit</button>
                                                 @endif
-                                                <button type="button" wire:click="removeLiabilityLine({{ $index }})" class="inline-flex min-h-11 min-w-11 items-center justify-center text-xs font-medium text-rose-600 sm:min-h-0 sm:min-w-0">Delete</button>
+                                                <button type="button" wire:click="removeLiabilityLine({{ $index }})" class="app-link inline-flex min-h-11 min-w-11 items-center justify-center text-xs font-medium text-rose-600 sm:min-h-0 sm:min-w-0">Delete</button>
                                             </td>
                                         </tr>
                                     @empty

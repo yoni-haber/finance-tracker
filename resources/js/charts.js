@@ -1,6 +1,17 @@
 import Chart from 'chart.js/auto';
 
 const instances = new Map();
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const chartAnimation = () => reducedMotion.matches ? false : { duration: 300, easing: 'easeOutCubic' };
+
+reducedMotion.addEventListener('change', () => {
+    for (const chart of instances.values()) {
+        chart.stop();
+        chart.options.animation = chartAnimation();
+        chart.update('none');
+    }
+});
+
 const themeColours = () => {
     const styles = getComputedStyle(document.documentElement);
     return {
@@ -56,12 +67,24 @@ const destroyChart = (id) => {
     instances.delete(id);
 };
 
-const replaceChart = (id, config) => {
+const renderChart = (id, config) => {
     const canvas = document.getElementById(id);
+    const chart = instances.get(id);
+
+    if (chart && chart.canvas === canvas) {
+        // Keep legend choices and only interpolate values for matching months.
+        const { labels, datasets } = config.data;
+        const samePeriod = labels.length === chart.data.labels.length
+            && labels.every((label, index) => label === chart.data.labels[index]);
+        chart.data.labels = labels;
+        datasets.forEach((dataset, index) => { chart.data.datasets[index].data = dataset.data; });
+        chart.update(samePeriod ? 'default' : 'none');
+        return;
+    }
+
     destroyChart(id);
-
     if (!canvas) return;
-
+    config.options.animation = chartAnimation();
     instances.set(id, new Chart(canvas, config));
 };
 
@@ -84,7 +107,7 @@ export const renderDashboardTrend = (chartData = parseData(document.getElementBy
     const axisColour = colours.axis;
     const gridColour = colours.grid;
 
-    replaceChart('dashboardTrendChart', {
+    renderChart('dashboardTrendChart', {
         type: 'line',
         data: {
             labels: chartData.labels,
@@ -122,7 +145,7 @@ export const renderReportsChart = (chartData = parseData(document.getElementById
         chartData.availableMonths.includes(chartData.labels[index]) ? value : null
     );
 
-    replaceChart('incomeVsExpensesChart', {
+    renderChart('incomeVsExpensesChart', {
         type: 'line',
         data: {
             labels: chartData.labels,
@@ -167,7 +190,7 @@ export const renderBudgetChart = (chartData = parseData(document.getElementById(
 
     const colours = themeColours();
     const axisColour = colours.axis;
-    replaceChart('budgetPerformanceChart', {
+    renderChart('budgetPerformanceChart', {
         type: 'bar',
         data: {
             labels: chartData.labels,
@@ -205,7 +228,7 @@ export const renderNetWorthChart = (chartData = parseData(document.getElementByI
         }
 
         const colour = seriesColour(label, colours);
-        replaceChart(id, {
+        renderChart(id, {
             type: 'line',
             data: {
                 labels: chartData.labels,

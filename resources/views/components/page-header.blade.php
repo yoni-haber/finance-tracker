@@ -19,7 +19,7 @@
     @endisset
     @if ($description)
         <div class="col-span-full flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <p class="max-w-2xl text-sm app-muted">{{ $description }}</p>
+            <p @class(['text-sm app-muted', 'max-w-2xl' => isset($secondary)])>{{ $description }}</p>
             {{ $secondary ?? '' }}
         </div>
     @endif

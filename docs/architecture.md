@@ -91,12 +91,24 @@ the page message is revealed instead. Field updates and background polling do
 not interrupt the user's focus or scroll position.
 Opening a different edit form clears validation left over from the previous form.
 
-Standard Flux dialogs retain their initial layout height until closed. Dynamic
-fields, validation and added rows scroll inside that height; reopening measures
-the content afresh. Width follows the viewport and the dialog's existing maximum
-width, while height is capped to the viewport. Stable scrollbar gutters prevent
-the page and dialog content from shifting horizontally. These shared behaviours
-cover finance, statement and settings dialogs in both themes.
+Transaction confirmations survive the dialog closing. Changing the search,
+filters, month or page clears the confirmation and its saved-entry link.
+**View saved entry** dismisses the banner and focuses the matching row by ID
+and date. If showing that entry changes the view, **Back to previous results**
+restores the filters, period, search and pagination and focuses the result count.
+On Upcoming Payments, opening a form clears the confirmation. The last dated
+**Mark done** action stays reversible until a new change is saved or the page
+is left. Undo checks the last completed date under a row lock in case another
+tab has already changed the schedule.
+
+Flux dialogs grow with dynamic fields, validation and added rows until they
+reach the viewport limit. Longer forms scroll inside the dialog with a sticky
+action row. Stable scrollbar gutters prevent horizontal shifts in both themes.
+
+For changing totals, `data-figure` identifies the same value across Livewire
+renders. Use `data-figure-value` for the signed amount when a label supplies the
+sign, as with a shortfall. With reduced motion enabled, updated totals appear
+immediately and controls retain their colour feedback.
 
 Run `make browser` after installing Node dependencies, building assets and
 starting MySQL. The runner installs Chromium, then exercises
@@ -186,6 +198,9 @@ transaction query per month.
 ### Transaction Views and Search
 
 The selected-month view includes scheduled recurring occurrences for that month.
+One-off entries dated after today show **Upcoming** and switch to **Recorded**
+on their date. Generated entries show **Scheduled occurrence** before their
+date and **Recurring occurrence** from that date onward.
 With an empty search, **All recorded dates** instead lists saved entries across
 all dates, showing each recurring series once without expanding its schedule.
 
@@ -202,7 +217,8 @@ dates, end dates and anchored calendar rules. Results are paginated 20 at a
 time, newest first.
 
 Dated edits default to **This occurrence only**. The original schedule skips
-that date and an independent entry replaces it. **This and future dates**
+that date and an independent entry replaces it. Later edits to the series or
+deletion of the series leave the replacement intact. **This and future dates**
 ends the earlier series, starts a new one and moves later exceptions in one
 database transaction. A split on a shortened month retains the original day
 unless the user changes the date or frequency. **Entire series** edits the
@@ -289,7 +305,8 @@ Key constraints:
 - A category may always be renamed, but its type or parent cannot change after it
   has subcategories, transactions, or budgets.
 - Budget categories must be expense parents.
-- Transaction `category_id` must match the transaction's type.
+- Transactions can use a parent directly or one of its subcategories. The
+  category type must match the transaction's type.
 - Deleting a parent is blocked when any category in its subtree has transactions or budgets.
 
 The category-integrity migration assumes existing category names, hierarchy,
@@ -375,7 +392,7 @@ overdue plans. Upcoming Payments has a compact desktop table, mobile list and an
 same page. Editing a name, note or amount preserves the schedule; changing the next
 due date or repeat choice starts a new schedule. The dashboard shows the next
 three occurrences just below the monthly summary, regardless of the selected
-reporting period. **Mark done** only advances a plan. **Actions → Record transaction**
+reporting period. **Mark done** only advances a plan. **More → Record transaction**
 asks for an amount, payment date and optional category. The confirmed action
 locks the plan, checks the expected due date, records one expense and advances
 the plan together. Only **Mark done** offers Undo.
