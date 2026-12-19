@@ -19,6 +19,12 @@ if (document.readyState === 'loading') {
     hydrateChartsIfPresent();
 }
 
+// Livewire replaces the root attributes before Flux reapplies the theme on navigated.
+// Restore it in the same swap, including when returning to a cached page.
+document.addEventListener('livewire:navigating', ({ detail }) => {
+    detail.onSwap(() => document.documentElement.classList.toggle('dark', window.Flux.dark));
+});
+
 document.addEventListener('livewire:navigated', hydrateChartsIfPresent);
 
 document.addEventListener('livewire:init', () => {

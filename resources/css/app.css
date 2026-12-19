@@ -10,6 +10,7 @@
 
 /* Keep the page and dialog content aligned when scrollbars appear or disappear. */
 html {
+    background-color: var(--color-app-canvas);
     scrollbar-gutter: stable;
     accent-color: var(--color-accent);
     scroll-behavior: smooth;
@@ -121,7 +122,7 @@ html {
     }
 
     .figure-roll [data-previous] {
-        animation: roll-digit 340ms cubic-bezier(0.22, 0.8, 0.25, 1) backwards;
+        animation: roll-digit 420ms cubic-bezier(0.22, 0.8, 0.25, 1) backwards;
     }
 
     [data-saved-row]:focus {
@@ -616,10 +617,11 @@ select:focus[data-flux-control] {
 }
 
 dialog .app-form-actions {
+    /* Match the Flux dialog while keeping scrolled content behind the actions. */
+    @apply bg-white dark:bg-zinc-800;
     position: sticky;
     bottom: -1.5rem;
     z-index: 2;
-    background: var(--color-app-surface);
     margin-inline: -1.5rem;
     padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
     gap: 0.5rem;

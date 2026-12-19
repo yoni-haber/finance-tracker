@@ -289,12 +289,26 @@ it('keeps page actions beside the title and the shared snapshot date above the f
             (() => {
                 const bars = [...document.querySelectorAll('[data-payment-actions]')].filter(bar => bar.offsetWidth);
                 const menus = bars.map(bar => bar.querySelector('[data-payment-menu]').getBoundingClientRect());
+                const centres = bars.map(bar => {
+                    const action = bar.firstElementChild.getBoundingClientRect();
+                    return action.left + action.width / 2;
+                });
                 return bars.length > 1 && bars.every(bar => bar.offsetHeight === bars[0].offsetHeight) &&
-                    menus.every(menu => menu.right === menus[0].right);
+                    menus.every(menu => menu.right === menus[0].right) &&
+                    centres.every(centre => Math.abs(centre - centres[0]) < 1);
             })()
             JS, true)
-        ->screenshot(filename: 'upcoming-' . $width)
-        ->click($menu)
+        ->screenshot(filename: 'upcoming-' . $width);
+
+    if ($width === 1440) {
+        foreach ([1024, 1440] as $desktopWidth) {
+            $page->resize($desktopWidth, 900)
+                ->assertScript('document.querySelector(".app-page-header p span").getClientRects().length', 1)
+                ->assertScript('document.documentElement.scrollWidth <= window.innerWidth', true);
+        }
+    }
+
+    $page->click($menu)
         ->assertAttribute($menu, 'aria-expanded', 'true')
         ->click('[role="menuitem"]:visible:has-text("Record transaction")')->assertVisible('#paid-amount')
         ->click('dialog[open] button:has-text("Cancel")')
@@ -447,9 +461,30 @@ it('opens a new transaction from the dashboard shortcut', function (): void {
         ->assertNoJavaScriptErrors();
 });
 
+it('keeps the current appearance during both page swaps and history restores', function (): void {
+    $page = loginForBrowserTest(User::factory()->withoutTwoFactor()->create())->resize(1440, 900);
+    $page->script(<<<'JS'
+        window.Flux.appearance = 'dark';
+        window.swapThemes = [];
+        document.addEventListener('livewire:navigating', event => {
+            event.detail.onSwap(() => window.swapThemes.push(document.documentElement.classList.contains('dark')));
+        });
+        JS);
+    $page->assertScript('document.documentElement.classList.contains("dark")', true)
+        ->click('Transactions')->assertPathIs('/transactions')
+        ->assertScript('window.swapThemes[0]', true);
+    $page->script('window.Flux.appearance = "light"');
+    $page->assertScript('document.documentElement.classList.contains("dark")', false)
+        ->back()->assertPathIs('/dashboard')
+        ->assertScript('window.swapThemes[1]', false)
+        ->assertNoJavaScriptErrors();
+});
+
 it('uses N for the current page create action and leaves an open form alone', function (): void {
     $page = loginForBrowserTest(User::factory()->withoutTwoFactor()->create());
+    $page->script('window.Flux.appearance = "dark"');
     foreach ([
+        '/transactions' => '#transaction-amount',
         '/budgets' => '#budget-amount',
         '/categories' => '#category-name',
         '/net-worth' => '#networth-snapshot-date',
@@ -460,6 +495,14 @@ it('uses N for the current page create action and leaves an open form alone', fu
             ->keys('header [aria-keyshortcuts="N"]', 'n')
             ->assertVisible($field)
             ->assertScript('document.querySelectorAll("dialog[open]").length', 1)
+            ->assertScript(<<<'JS'
+                (() => {
+                    const dialog = document.querySelector('dialog[open]');
+                    const actions = dialog.querySelector('.app-form-actions');
+                    return document.documentElement.classList.contains('dark') &&
+                        getComputedStyle(actions).backgroundColor === getComputedStyle(dialog).backgroundColor;
+                })()
+                JS, true)
             ->assertNoJavaScriptErrors();
     }
     $page->type('#profile-name', 'New bank')
