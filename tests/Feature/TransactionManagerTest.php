@@ -195,11 +195,16 @@ final class TransactionManagerTest extends TestCase
             ->call('save')
             ->assertHasNoErrors()
             ->assertSet('status', 'Transaction saved successfully.')
+            ->call('resetForm')
+            ->assertSee('View saved entry')
             ->set('search', 'Coffee')
+            ->assertSet('status', '')
+            ->assertSet('savedDate', null)
+            ->assertSet('savedTransactionId', null)->assertSet('previousView', [])
+            ->assertDontSee('View saved entry')
             ->set('search', '')
-            ->assertSee('Transaction saved successfully.')
-            ->call('openModal')
-            ->assertSet('status', '');
+            ->assertDontSee('Transaction saved successfully.')
+            ->call('viewSavedEntry')->assertNotDispatched('reveal-saved-entry');
 
         $this->assertDatabaseHas('transactions', [
             'user_id' => $user->id,
@@ -209,6 +214,73 @@ final class TransactionManagerTest extends TestCase
             'frequency' => null,
             'recurring_until' => null,
         ]);
+    }
+
+    public function test_return_from_saved_entry_restores_the_filtered_ledger_and_page(): void
+    {
+        $user = User::factory()->create(['selected_month' => 5, 'selected_year' => 2025]);
+        $import = BankStatementImport::factory()->for($user)->create();
+        $parent = Category::factory()->for($user)->expense()->create();
+        $child = Category::factory()->subcategoryOf($parent)->create();
+        Transaction::factory()->for($user)->for($child)->count(21)->create([
+            'date' => '2025-05-02', 'description' => 'Train', 'type' => 'expense', 'source_import_id' => $import->id,
+        ]);
+        $view = [
+            'periodMonth' => 5, 'periodYear' => 2025, 'search' => 'Train', 'searchScope' => 'history', 'scope' => 'all',
+            'filterParentCategory' => $parent->id, 'filterSubCategory' => $child->id, 'filterType' => 'expense',
+            'filterImportId' => $import->id, 'paginators.page' => 2,
+        ];
+
+        $ledger = Livewire::actingAs($user)->test(TransactionManager::class)
+            ->set('scope', 'all')->set('search', 'Train')->set('filterType', 'expense')
+            ->set('filterParentCategory', $parent->id)->set('filterSubCategory', $child->id)
+            ->set('filterImportId', $import->id)->call('nextPage')
+            ->call('openModal')->set('date', '2026-03-17')->set('amount', '15')->call('save')
+            ->assertHasNoErrors()->assertSet('previousView', $view)->assertDontSee('Back to previous results')
+            ->call('viewSavedEntry')->assertSee('Back to previous results')->call('returnToResults');
+        foreach ($view as $field => $value) {
+            $ledger->assertSet($field, $value);
+        }
+
+        $ledger->assertViewHas('transactions', fn ($rows): bool => $rows->count() === 1 && $rows->first()->description === 'Train');
+        $this->assertSame(2025, $user->refresh()->selected_year);
+    }
+
+    public function test_revealing_an_entry_in_the_same_view_does_not_offer_a_redundant_return(): void
+    {
+        Livewire::actingAs(User::factory()->create())->test(TransactionManager::class)
+            ->set('amount', '8')->call('save')->call('viewSavedEntry')
+            ->assertSeeHtml('data-saved-row')->assertDontSee('Back to previous results')->assertSet('previousView', []);
+    }
+
+    public function test_ledger_navigation_retires_feedback_even_when_already_on_the_first_page(): void
+    {
+        $ledger = Livewire::actingAs(User::factory()->create())->test(TransactionManager::class);
+        $ledger->set('amount', '10')->call('save')->assertSee('View saved entry')
+            ->set('filterType', 'income')->assertDontSeeHtml('data-action-feedback')
+            ->set('amount', '20')->call('save')->assertSee('View saved entry')
+            ->call('clearFilters')->assertDontSeeHtml('data-action-feedback')
+            ->set('amount', '30')->call('save')->assertSee('View saved entry')
+            ->set('searchScope', 'history')->assertDontSeeHtml('data-action-feedback')
+            ->set('amount', '40')->call('save')->assertSee('View saved entry')
+            ->dispatch('period-changed', month: 5, year: 2024)->assertDontSeeHtml('data-action-feedback')
+            ->set('scope', 'all')->set('amount', '50')->call('save')->assertSee('View saved entry')
+            ->call('nextPage')->assertDontSeeHtml('data-action-feedback');
+    }
+
+    #[TestWith(['openModal'])]
+    #[TestWith(['edit'])]
+    #[TestWith(['confirmDelete'])]
+    #[TestWith(['save'])]
+    public function test_starting_a_new_action_clears_the_previous_saved_entry(string $action): void
+    {
+        $ledger = Livewire::actingAs(User::factory()->create())->test(TransactionManager::class)
+            ->set('amount', '10')->call('save')->assertSee('View saved entry');
+        $arguments = in_array($action, ['edit', 'confirmDelete'], true) ? [Transaction::sole()->id] : [];
+
+        $ledger->call($action, ...$arguments)
+            ->assertSet('status', '')->assertSet('savedDate', null)->assertSet('savedTransactionId', null)
+            ->assertDontSeeHtml('data-action-feedback');
     }
 
     public function test_save_creates_recurring_monthly_transaction(): void
@@ -427,7 +499,10 @@ final class TransactionManagerTest extends TestCase
             ->assertDispatched('open-delete-transaction-modal')
             ->call('delete')
             ->assertDispatched('close-delete-transaction-modal')
-            ->assertHasNoErrors();
+            ->assertHasNoErrors()
+            ->assertSee('Transaction removed.')
+            ->assertDontSee('View saved entry')
+            ->set('scope', 'all')->assertDontSee('Transaction removed.');
 
         $this->assertDatabaseMissing('transactions', ['id' => $transaction->id]);
     }
@@ -1246,7 +1321,7 @@ final class TransactionManagerTest extends TestCase
         }
 
         $testable = Livewire::actingAs($user)->test(TransactionManager::class);
-        $testable->set('search', 'Marker')->call('nextPage');
+        $testable->set('searchScope', 'history')->set('search', 'Marker')->call('nextPage');
         $testable->assertSet('paginators.page', 2);
 
         $testable->set('type', Transaction::TYPE_EXPENSE)
@@ -1254,10 +1329,13 @@ final class TransactionManagerTest extends TestCase
             ->set('date', '2024-06-15')
             ->set('description', 'Marker newest')
             ->call('save');
-        $testable->assertHasNoErrors()->assertSet('paginators.page', 1);
+        $testable->assertHasNoErrors()->assertSet('paginators.page', 1)->assertSee('View saved entry');
 
-        $testable->call('nextPage');
-        $testable->assertSet('paginators.page', 2);
+        // Browser history restores the paginator property directly, bypassing nextPage().
+        $testable->set('paginators.page', 2)
+            ->assertSet('savedTransactionId', null)->assertSet('savedDate', null)
+            ->assertViewHas('transactions', fn ($items): bool => $items->currentPage() === 2 && $items->count() === 2)
+            ->assertDontSeeHtml('data-action-feedback');
         $testable->call('confirmDelete', $oldest->id)->call('delete');
         $testable->assertSet('paginators.page', 1);
 

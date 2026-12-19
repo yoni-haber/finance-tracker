@@ -186,6 +186,27 @@ final class DailyUseTest extends TestCase
         $this->assertSame('95.00', $december->sole(fn ($row): bool => $row->date->day === 29)->amount);
     }
 
+    public function test_an_edited_future_occurrence_becomes_a_one_off_and_survives_series_deletion(): void
+    {
+        $series = $this->expense('2026-11-18', 'Rent', 700, 'monthly');
+        $ledger = Livewire::test(TransactionManager::class)
+            ->assertSee('Scheduled occurrence')->assertDontSee('Upcoming')
+            ->call('edit', $series->id, '2026-12-18')->assertSee('This payment becomes a separate entry.')
+            ->set('amount', '650')
+            ->call('save')->assertHasNoErrors()
+            ->assertSee('Upcoming · One-off')->assertDontSee('Scheduled occurrence')
+            ->assertViewHas('transactions', fn ($rows): bool => $rows->sole()->amount === '650.00');
+
+        $this->travelTo('2026-12-18 00:00');
+        $ledger->call('$refresh')->assertSee('Recorded')->assertDontSee('Upcoming')
+            ->dispatch('period-changed', month: 1, year: 2027)->assertSee('£700.00')
+            ->call('confirmDelete', $series->id)->call('delete', true)->assertHasNoErrors();
+        $remaining = Transaction::sole();
+        $this->assertFalse($remaining->is_recurring);
+        $this->assertSame('650.00', $remaining->amount);
+        $this->assertSame('2026-12-18', $remaining->date->toDateString());
+    }
+
     public function test_future_edit_preserves_historical_amounts_the_end_date_and_skipped_dates(): void
     {
         $series = $this->expense('2026-07-07', 'Groceries', 100, 'weekly');
@@ -246,7 +267,7 @@ final class DailyUseTest extends TestCase
         $this->expense('2026-12-24', 'Train', 112.50);
         $this->expense('2026-12-01', 'Refund', 112.50)->update(['type' => 'income']);
         $this->expense('2026-11-24', 'Older ticket', 112.50);
-        Livewire::test(TransactionManager::class)->set('search', '−£112.50')
+        $ledger = Livewire::test(TransactionManager::class)->set('search', '−£112.50')
             ->assertSee('Train')->assertDontSee('Older ticket')->assertDontSee('Refund')
             ->set('search', '+£112.50')->assertSee('Refund')->assertDontSee('Train')
             ->set('search', '-112.50')->assertDontSee('Refund')->set('searchScope', 'history')->assertSee('Older ticket')->assertDontSee('Train')
@@ -254,8 +275,16 @@ final class DailyUseTest extends TestCase
             ->call('openModal')->set('date', '2026-11-15')->set('description', 'Outside filter')->set('amount', '10')
             ->call('save')->assertHasNoErrors()->assertSee('View saved entry')->assertDontSee('Outside filter')
             ->call('viewSavedEntry')->assertSet('search', '')->assertSet('periodMonth', 11)->assertSee('Outside filter')
-            ->assertDispatched('reveal-saved-entry')->assertDispatchedTo(PeriodSelector::class, 'period-changed', month: 11, year: 2026);
+            ->assertDontSeeHtml('data-action-feedback')->assertSeeHtml('data-saved-row')
+            ->assertDispatched('reveal-saved-entry')->assertDispatchedTo(PeriodSelector::class, 'period-changed', month: 11, year: 2026)
+            ->call('$refresh')->assertDontSeeHtml('data-saved-row');
         $this->assertSame(11, $this->user->refresh()->selected_month);
+        $ledger->assertSee('Back to previous results')->call('returnToResults')
+            ->assertSet('search', '-112.50')->assertSet('periodMonth', 12)->assertSet('previousView', [])
+            ->assertSee('Train')->assertDontSee('Outside filter')->assertDontSee('Back to previous results')
+            ->assertDispatched('ledger-results-restored')->assertDispatchedTo(PeriodSelector::class, 'period-changed', month: 12, year: 2026)
+            ->call('returnToResults')->assertNotDispatched('ledger-results-restored');
+        $this->assertSame(12, $this->user->refresh()->selected_month);
     }
 
     public function test_category_subtotals_and_reports_follow_the_period(): void
@@ -318,8 +347,8 @@ final class DailyUseTest extends TestCase
         Livewire::test(UpcomingPayments::class)->call('openRecord', $plan->id, '2026-12-10')
             ->assertSet('paidAmount', '180.00')->assertSet('paidOn', '2026-12-17')->assertSee($category->name)
             ->set('paidCategory', $category->id)->set('paidAmount', '171.25')
-            ->call('recordPayment')->assertHasNoErrors()->assertSet('statusUndoId', null);
-        $stale->call('recordPayment')->assertSee('already moved')->assertSet('statusUndoId', null)
+            ->call('recordPayment')->assertHasNoErrors()->assertSet('undoPayment', null);
+        $stale->call('recordPayment')->assertSee('already moved')->assertSet('undoPayment', null)
             ->call('openRecord', $plan->id, '2026-12-10')->assertNotDispatched('open-record-payment')
             ->assertSee('already moved')->call('recordPayment')->assertNotDispatched('close-record-payment');
         $expense = Transaction::sole();
@@ -351,7 +380,7 @@ final class DailyUseTest extends TestCase
             ->call('recordPayment')->assertDispatched('close-record-payment')->assertSet('recordingId', null)
             ->assertSee('Payment marked done and transaction recorded.');
         $this->assertNull(Transaction::sole()->category_id);
-        $form->call('openRecord', $plan->id, '2026-12-17')->assertNotDispatched('open-record-payment')->assertSee('already moved');
+        $form->call('openRecord', $plan->id, '2026-12-17')->assertNotDispatched('open-record-payment')->assertSee('Renewal has already been completed.');
     }
 
     public function test_a_snapshot_requires_a_balance_and_preserves_an_incomplete_inline_row(): void

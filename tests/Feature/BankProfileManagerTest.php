@@ -35,7 +35,7 @@ final class BankProfileManagerTest extends TestCase
             'statement_type' => 'bank',
         ]);
 
-        BankProfile::factory()->for($user)->create([
+        BankProfile::factory()->for($user)->usDateFormat()->create([
             'name' => 'Test Credit Card Profile',
             'statement_type' => 'credit_card',
         ]);
@@ -51,6 +51,7 @@ final class BankProfileManagerTest extends TestCase
             ->test(BankProfileManager::class)
             ->assertSee('Test Bank Profile')
             ->assertSee('Test Credit Card Profile')
+            ->assertSee('Date example · 31/12/2026')->assertSee('Date example · 12/31/2026')
             ->assertSee('Bank Statement')
             ->assertSee('Credit Card')
             ->assertDontSee('Other User Profile');

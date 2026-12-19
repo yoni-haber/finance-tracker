@@ -35,11 +35,11 @@
                         <tr data-finance="{{ $key === 'rate' ? 'savings' : $key }}">
                             <th scope="row" class="finance-ink py-3 text-left font-semibold">{{ $label }}</th>
                             @foreach ([$previous, $current] as $month)
-                                <td class="whitespace-nowrap py-3 pl-2 {{ $loop->first ? 'app-muted' : 'font-semibold' }}">
+                                <td data-figure="comparison-{{ $key }}-{{ $loop->index }}" class="whitespace-nowrap py-3 pl-2 {{ $loop->first ? 'app-muted' : 'font-semibold' }}">
                                     {{ $key === 'rate' ? ($month[$key] === null ? '—' : number_format($month[$key] / 10, 1) . '%') : Money::displayPennies($month[$key]) }}
                                 </td>
                             @endforeach
-                            <td class="whitespace-nowrap py-3 pl-2 font-semibold {{ $tone }}">
+                            <td data-figure="change-{{ $key }}" class="whitespace-nowrap py-3 pl-2 font-semibold {{ $tone }}">
                                 @if ($delta === null)
                                     —
                                 @elseif ($key === 'rate')
@@ -53,5 +53,8 @@
                 </tbody>
             </table>
         </div>
+        @if (isset($previous['rate'], $current['rate']))
+            <p class="mt-2 text-xs app-muted">Savings rate changes are in percentage points (pp).</p>
+        @endif
     </section>
 @endif

@@ -18,6 +18,7 @@ use App\Support\TransactionReport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 final class UpcomingPaymentsTest extends TestCase
@@ -62,9 +63,36 @@ final class UpcomingPaymentsTest extends TestCase
             ->assertSee('Overdue by')->assertSee('31 Mar 2026')
             ->call('markDone', $plan->id, '2026-03-31')->assertSee('30 Jun 2026');
         $this->assertSame(1, $plan->refresh()->completed_occurrences);
-        $testable->call('markDone', $plan->id, '2026-03-31');
+        $testable->call('markDone', $plan->id, '2026-03-31')
+            ->assertSet('status', '')->assertSet('notice', 'Water has already moved. Next payment due 30 Jun 2026.');
         $this->assertDatabaseHas('planned_payments', ['id' => $plan->id, 'completed_occurrences' => 1]);
-        $testable->call('undo', $plan->id)->assertSee('31 Mar 2026');
+        $testable->call('undo', $plan->id)->assertSee('31 Mar 2026')->assertSet('notice', '');
+        $this->assertSame(0, $plan->refresh()->completed_occurrences);
+    }
+
+    #[TestWith(['openCreate'])]
+    #[TestWith(['edit'])]
+    #[TestWith(['openRecord'])]
+    #[TestWith(['confirmDelete'])]
+    public function test_opening_payment_dialogs_clears_the_message_but_keeps_the_last_completion_reversible(string $action): void
+    {
+        $user = User::factory()->create();
+        $plan = $user->plannedPayments()->create([
+            'name' => 'Water', 'amount' => '30', 'first_due_on' => '2026-03-10', 'frequency' => 'quarterly',
+        ]);
+        $arguments = match ($action) {
+            'openCreate' => [],
+            'openRecord' => [$plan->id, '2026-06-10'],
+            default => [$plan->id],
+        };
+
+        Livewire::actingAs($user)->test(UpcomingPayments::class)
+            ->call('markDone', $plan->id, '2026-03-10')
+            ->assertSee('Payment marked done.')->assertSee('Undo')->assertSet('undoPayment', ['id' => $plan->id, 'name' => 'Water', 'due' => '2026-03-10'])
+            ->call($action, ...$arguments)
+            ->assertSet('status', '')->assertSee('Water · 10 Mar 2026 · Marked done')->assertSee('Undo')
+            ->assertDontSeeHtml('data-action-feedback')
+            ->call('undo', $plan->id)->assertSee('Payment plan restored.')->assertSet('undoPayment', null);
         $this->assertSame(0, $plan->refresh()->completed_occurrences);
     }
 
@@ -103,7 +131,7 @@ final class UpcomingPaymentsTest extends TestCase
         $this->assertSame(8, substr_count($testable->html(), 'wire:click="confirmDelete(' . $plan->id . ')"'));
 
         $testable->call('markDone', $plan->id, '2026-10-15')
-            ->assertSee('15 Jan 2027')->assertSee('Undo');
+            ->assertSee('15 Jan 2027')->assertSee('Undo')->assertSee('Later date');
         $this->assertSame(1, $plan->refresh()->completed_occurrences);
         $this->assertSame(2, substr_count($testable->html(), 'wire:click="markDone(' . $plan->id . ', \'2027-01-15\')"'));
         $this->assertSame(1, substr_count($testable->html(), 'wire:click="undo(' . $plan->id . ')"'));
@@ -224,8 +252,8 @@ final class UpcomingPaymentsTest extends TestCase
 
         Livewire::actingAs($user)->test(UpcomingPayments::class)
             ->call('markDone', $plan->id, '2026-11-25')
-            ->assertSet('status', 'This payment has already moved to another date.')
-            ->assertSet('statusUndoId', null);
+            ->assertSet('notice', 'Car service has already been completed.')->assertSet('status', '')
+            ->assertSet('undoPayment', null);
         $this->assertSame(1, $plan->refresh()->completed_occurrences);
     }
 
@@ -236,11 +264,40 @@ final class UpcomingPaymentsTest extends TestCase
 
         $testable = Livewire::actingAs($user)->test(UpcomingPayments::class)
             ->call('markDone', $plan->id, '2026-12-25')
-            ->assertSet('status', 'This payment has already moved to another date.')
-            ->assertSet('statusUndoId', null);
+            ->assertSet('notice', 'Water has already moved. Next payment due 25 Nov 2026.')->assertSet('status', '')
+            ->assertSet('undoPayment', null);
         $this->assertSame(0, $plan->refresh()->completed_occurrences);
-        $testable->call('undo', $plan->id)->assertSet('status', 'Payment plan restored.');
+        $testable->call('undo', $plan->id)->assertNotFound();
         $this->assertDatabaseHas('planned_payments', ['id' => $plan->id, 'completed_occurrences' => 0]);
+    }
+
+    #[TestWith([0, '25 Feb 2027'])]
+    #[TestWith([2, '25 Aug 2027'])]
+    public function test_undo_only_reverses_the_completion_it_was_offered_for(int $completed, string $due): void
+    {
+        $user = User::factory()->create();
+        $plan = $user->plannedPayments()->create(['name' => 'Water', 'amount' => 50, 'first_due_on' => '2026-11-25', 'frequency' => 'quarterly']);
+        $page = Livewire::actingAs($user)->test(UpcomingPayments::class)
+            ->call('markDone', $plan->id, '2026-11-25')->assertSee('Undo');
+        $plan->update(['completed_occurrences' => $completed, 'first_due_on' => '2027-02-25']);
+        $page->call('undo', $plan->id)->assertSet('undoPayment', null)->assertSet('status', '')
+            ->assertSet('notice', "Water has already moved. Next payment due {$due}.")
+            ->call('openCreate')->assertSet('notice', '');
+        $this->assertSame($completed, $plan->refresh()->completed_occurrences);
+    }
+
+    public function test_undo_expires_after_a_committed_change_and_cannot_target_a_different_plan(): void
+    {
+        $user = User::factory()->create();
+        $plan = $user->plannedPayments()->create(['name' => 'Water', 'amount' => 50, 'first_due_on' => '2026-11-25', 'frequency' => 'quarterly']);
+        $other = $user->plannedPayments()->create(['name' => 'Gym', 'amount' => 20, 'first_due_on' => '2026-12-01', 'frequency' => 'once']);
+        Livewire::actingAs($user)->test(UpcomingPayments::class)
+            ->call('markDone', $plan->id, '2026-11-25')->call('undo', $other->id)->assertNotFound();
+        Livewire::test(UpcomingPayments::class)
+            ->call('markDone', $plan->id, '2027-02-25')->assertSee('Undo')
+            ->call('edit', $plan->id)->call('save')->assertHasNoErrors()->assertSet('undoPayment', null)
+            ->call('markDone', $plan->id, '2027-05-25')->assertSee('Undo')
+            ->call('confirmDelete', $other->id)->call('delete')->assertSet('undoPayment', null);
     }
 
     public function test_deleting_a_plan_clears_the_pending_confirmation(): void

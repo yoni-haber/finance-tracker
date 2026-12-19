@@ -338,6 +338,7 @@ final class ReportComparisonsTest extends TestCase
 
         Livewire::actingAs($user)->test(ReportsHub::class)
             ->assertSee('projected savings')->assertSee('+£160.00')
+            ->assertSee('Savings rate changes are in percentage points (pp).')
             ->assertSeeHtml('text-finance-positive">£60.00 lower</strong>')
             ->assertSeeHtml('text-finance-negative">(+£20.00)</strong>')
             ->assertSeeHtml('text-finance-positive">(−£80.00)</strong>')
