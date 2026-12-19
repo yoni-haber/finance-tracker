@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\BankStatement;
 
+use App\Models\BankStatementImport;
 use App\Models\ImportedTransaction;
 use App\Models\Transaction;
 use App\Support\BankStatementConfig;
@@ -20,63 +21,87 @@ readonly class DuplicateDetector
     ) {}
 
     /**
-     * Detect and mark duplicates in transaction collection
-     *
-     * @param list<array{date: Carbon|string, description: string, amount: float, external_id?: string|null}> $transactions
-     * @return list<array{date: Carbon|string, description: string, amount: float, external_id?: string|null, hash: string, is_duplicate: bool}>
+     * @param list<array{date: Carbon|string, description: string, amount: float|string, external_id?: string|null}> $transactions
+     * @return list<array{date: Carbon|string, description: string, amount: float|string, external_id?: string|null, hash: string, is_duplicate: bool, provisional_duplicate: bool}>
      */
-    public function detectDuplicates(array $transactions): array
+    public function detectDuplicates(array $transactions, ?int $importId = null): array
     {
-        return array_values(collect($transactions)->map(function (array $transaction): array {
-            $hash = $this->generateTransactionHash(
-                $this->userId,
-                $transaction['date'],
-                $transaction['amount'],
-                $transaction['description'],
-            );
+        $hashes = array_map(fn (array $row): string => $this->generateTransactionHash(
+            $this->userId, $row['date'], $row['amount'], $row['description'],
+        ), $transactions);
 
-            $transaction['hash'] = $hash;
-            $transaction['is_duplicate'] = $this->isDuplicate($hash);
+        $known = $this->knownHashes($hashes, $importId);
+        $result = [];
+        foreach ($transactions as $index => $transaction) {
+            $hash = $hashes[$index];
+            $result[] = $transaction + [
+                'hash' => $hash,
+                'is_duplicate' => isset($known[$hash]),
+                'provisional_duplicate' => isset($known[$hash]),
+            ];
+        }
 
-            return $transaction;
-        })->values()->all());
+        return $result;
     }
 
-    /**
-     * Generate unique hash for transaction
-     */
-    public function generateTransactionHash(int $userId, Carbon|string $date, float $amount, string $description): string
+    public function generateTransactionHash(int $userId, Carbon|string $date, float|string $amount, string $description): string
     {
-        $dateString = is_string($date) ? $date : $date->toDateString();
-        $amountString = number_format($amount, BankStatementConfig::AMOUNT_DECIMAL_PLACES, '.', '');
+        $day = is_string($date) ? $date : $date->toDateString();
+        $decimal = Money::fromPennies(Money::normalize($amount));
 
-        $hashString = $userId . '|' . $dateString . '|' . $amountString . '|' . $description;
-
-        return hash(BankStatementConfig::HASH_ALGORITHM, $hashString);
+        return hash(BankStatementConfig::HASH_ALGORITHM, implode('|', [$userId, $day, $decimal, $description]));
     }
 
-    /**
-     * Check if transaction hash already exists
+    /** @param list<string> $hashes
+     * @return array<string, true>
      */
-    private function isDuplicate(string $hash): bool
+    private function knownHashes(array $hashes, ?int $importId): array
     {
-        return $this->isDuplicateExcluding($hash);
+        $known = [];
+        foreach (array_chunk(array_unique($hashes), BankStatementConfig::TRANSACTION_CHUNK_SIZE) as $chunk) {
+            $ledger = Transaction::forUser($this->userId)->whereIn('hash', $chunk)->pluck('hash');
+            foreach ($ledger as $hash) {
+                $known[$hash] = true;
+            }
+
+            // A skipped row is not independent evidence of a purchase.
+            $staged = ImportedTransaction::notDuplicate()
+                ->whereHas('bankStatementImport', fn ($query) => $query->where('user_id', $this->userId)
+                    ->where('status', '!=', BankStatementConfig::STATUS_FAILED))
+                ->when($importId, fn ($query) => $query->where('import_id', '!=', $importId))
+                ->where(fn ($query) => $query->whereIn('hash', $chunk)->orWhereIn('original_hash', $chunk))
+                ->get(['hash', 'original_hash']);
+            foreach ($staged as $row) {
+                $known[$row->hash] = true;
+                if ($row->original_hash !== null) {
+                    $known[$row->original_hash] = true;
+                }
+            }
+        }
+
+        return $known;
     }
 
     public function isDuplicateExcluding(string $hash, ?int $excludeImportedTransactionId = null): bool
     {
-        if (Transaction::forUser($this->userId)->where('hash', $hash)->exists()) {
-            return true;
-        }
-
-        // Siblings in this file remain possible matches, including after inline edits.
         $importId = $excludeImportedTransactionId === null ? null
-            : ImportedTransaction::whereKey($excludeImportedTransactionId)->value('import_id');
+            : ImportedTransaction::whereKey($excludeImportedTransactionId)
+                ->whereHas('bankStatementImport', fn ($query) => $query->where('user_id', $this->userId))
+                ->value('import_id');
 
-        return ImportedTransaction::whereHas('bankStatementImport', fn ($query) => $query->where('user_id', $this->userId))
-            ->when($importId, fn ($query) => $query->where('import_id', '!=', $importId))
-            ->where(fn ($query) => $query->where('hash', $hash)->orWhere('original_hash', $hash))
-            ->exists();
+        return isset($this->knownHashes([$hash], $importId)[$hash]);
+    }
+
+    /** Restore automatic skips whose source disappeared. Require fresh confirmation after a change. */
+    public function restoreMissingMatches(BankStatementImport $import): bool
+    {
+        $skipped = $import->importedTransactions()->where('provisional_duplicate', true)->pluck('hash', 'id');
+        $known = $this->knownHashes(array_values($skipped->all()), $import->id);
+        $missing = $skipped->reject(static fn (string $hash): bool => isset($known[$hash]));
+
+        return $missing->isNotEmpty() && $import->importedTransactions()
+            ->whereKey($missing->keys())->where('provisional_duplicate', true)
+            ->update(['is_duplicate' => false, 'provisional_duplicate' => false]) > 0;
     }
 
     /**

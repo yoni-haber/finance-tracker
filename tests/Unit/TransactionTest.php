@@ -48,6 +48,14 @@ final class TransactionTest extends TestCase
 
         $this->assertCount(2, Transaction::forMonthYear(1, 2024)->get());
 
+        // Applying public scopes to an existing builder must retain its user constraints.
+        $query = Transaction::query()->whereBetween('date', ['2024-01-01', '2024-02-29']);
+        $model = $query->getModel();
+        $this->assertSame($query, $model->scopeForUser($query, $user->id));
+        $this->assertSame([$februaryIncome->id], $model->scopeIncome(clone $query)->pluck('id')->all());
+        $this->assertSame([$januaryExpense->id], $model->scopeExpense(clone $query)->pluck('id')->all());
+        $this->assertSame([$januaryExpense->id], $model->scopeForMonthYear($query, 1, 2024)->pluck('id')->all());
+
         $this->assertCount(
             1,
             Transaction::forUser($user->id)->forMonthYear(1, 2024)->forCategory($food->id)->get(),

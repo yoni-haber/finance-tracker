@@ -21,6 +21,8 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $user_id
  * @property string $original_filename
+ * @property array<int, string>|null $rejected_rows
+ * @property string|null $parse_token
  * @property string $status
  * @property int|null $bank_profile_id
  * @property string $statement_type
@@ -58,6 +60,12 @@ class BankStatementImport extends Model
 {
     /** @use HasFactory<BankStatementImportFactory> */
     use HasFactory;
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return ['rejected_rows' => 'array'];
+    }
 
     /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo

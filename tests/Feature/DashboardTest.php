@@ -493,10 +493,19 @@ final class DashboardTest extends TestCase
             'date' => '2024-02-10',
         ]);
 
+        $outside = $user->transactions()->create(['type' => 'income', 'amount' => 90, 'date' => '2023-11-30']);
+        $first = $user->transactions()->create(['type' => 'income', 'amount' => 75, 'date' => '2023-12-01']);
+        $loaded = [];
+        Transaction::retrieved(static function (Transaction $row) use (&$loaded): void {
+            $loaded[] = $row->id;
+        });
+
         Livewire::actingAs($user)->test(Dashboard::class)
             ->assertViewHas('trend', fn (array $trend): bool => $trend['labels'] === [
                 'Dec 2023', 'Jan 2024', 'Feb 2024', 'Mar 2024', 'Apr 2024', 'May 2024',
-            ] && $trend['income'][2] === 125.0);
+            ] && $trend['income'][0] === 75.0 && $trend['income'][2] === 125.0);
+        $this->assertContains($first->id, $loaded);
+        $this->assertNotContains($outside->id, $loaded);
     }
 
     public function test_budget_highlights_show_only_three_with_overspent_first(): void

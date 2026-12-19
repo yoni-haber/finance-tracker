@@ -52,10 +52,10 @@ class TransactionReport
             ->where(function ($query) use ($start, $end): void {
                 $query->where(function ($recurring) use ($start, $end): void {
                     $recurring->where('is_recurring', true)
-                        ->whereDate('date', '<=', $end)
+                        ->where('date', '<=', $end->toDateString())
                         ->where(function ($active) use ($start): void {
                             $active->whereNull('recurring_until')
-                                ->orWhereDate('recurring_until', '>=', $start);
+                                ->orWhere('recurring_until', '>=', $start->toDateString());
                         });
                 })->orWhere(function ($oneOff) use ($start, $end): void {
                     $oneOff
@@ -80,8 +80,8 @@ class TransactionReport
     {
         return Transaction::forUser($userId)
             ->with('category.parent')
-            ->whereDate('date', '>=', $rangeStart->format('Y-m-d'))
-            ->whereDate('date', '<=', $rangeEnd->format('Y-m-d'))
+            ->where('date', '>=', $rangeStart->format('Y-m-d'))
+            ->where('date', '<=', $rangeEnd->format('Y-m-d'))
             ->get();
     }
 }

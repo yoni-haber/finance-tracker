@@ -83,7 +83,7 @@ final class ReportInsights
     public static function budgets(int $userId, Collection $transactions, CarbonImmutable $endMonth, int $monthsCount): array
     {
         $firstMonth = $endMonth->subMonths($monthsCount - 1);
-        $budgetsByMonth = Budget::with('category.children')
+        $budgetsByMonth = Budget::with('category')
             ->where('user_id', $userId)
             ->whereRaw('year * 12 + month between ? and ?', [
                 $firstMonth->year * 12 + $firstMonth->month,

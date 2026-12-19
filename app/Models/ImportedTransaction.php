@@ -24,6 +24,7 @@ use Override;
  * @property int|null $category_id
  * @property string $hash
  * @property string|null $original_hash
+ * @property bool $provisional_duplicate
  * @property bool $is_duplicate
  * @property bool $is_committed
  * @property Carbon|null $created_at
@@ -63,6 +64,7 @@ use Override;
     'hash',
     'original_hash',
     'is_duplicate',
+    'provisional_duplicate',
     'is_committed',
 ])]
 class ImportedTransaction extends Model
@@ -80,6 +82,7 @@ class ImportedTransaction extends Model
             'date' => 'date',
             'amount' => 'decimal:2',
             'is_duplicate' => 'boolean',
+            'provisional_duplicate' => 'boolean',
             'is_committed' => 'boolean',
         ];
     }

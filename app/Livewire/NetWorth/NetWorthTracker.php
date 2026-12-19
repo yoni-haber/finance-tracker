@@ -30,6 +30,8 @@ class NetWorthTracker extends Component
 {
     use WithPagination;
 
+    private const string AMOUNT_RULES = 'required|numeric|min:0|max:9999999999999.99|decimal:0,2';
+
     public string $date;
 
     /**
@@ -359,7 +361,7 @@ class NetWorthTracker extends Component
         return [
             $property => 'array',
             $property . '.*.category' => 'required|string|max:255',
-            $property . '.*.amount' => 'required|numeric|min:0|decimal:0,2',
+            $property . '.*.amount' => self::AMOUNT_RULES,
         ];
     }
 
@@ -393,14 +395,22 @@ class NetWorthTracker extends Component
         }
     }
 
+    /** @param array<mixed, array<string, string>> $lines */
+    private function previewTotal(array $lines): int
+    {
+        // Only draft totals can contain incomplete inputs. Saving always validates all lines.
+        return $this->sumLines(array_filter($lines, static fn (array $line): bool => validator($line, ['amount' => self::AMOUNT_RULES])->passes(),
+        ));
+    }
+
     private function assetTotal(): int
     {
-        return $this->sumLines($this->assetLines);
+        return $this->previewTotal($this->assetLines);
     }
 
     private function liabilityTotal(): int
     {
-        return $this->sumLines($this->liabilityLines);
+        return $this->previewTotal($this->liabilityLines);
     }
 
     public function addAssetLine(): void
@@ -409,7 +419,7 @@ class NetWorthTracker extends Component
 
         $validated = $this->validate([
             'newAssetCategory' => 'required|string|max:255',
-            'newAssetAmount' => 'required|numeric|min:0|decimal:0,2',
+            'newAssetAmount' => self::AMOUNT_RULES,
         ]);
 
         $this->assetLines[] = [
@@ -427,7 +437,7 @@ class NetWorthTracker extends Component
 
         $validated = $this->validate([
             'newLiabilityCategory' => 'required|string|max:255',
-            'newLiabilityAmount' => 'required|numeric|min:0|decimal:0,2',
+            'newLiabilityAmount' => self::AMOUNT_RULES,
         ]);
 
         $this->liabilityLines[] = [
@@ -441,6 +451,7 @@ class NetWorthTracker extends Component
 
     public function removeAssetLine(int $index): void
     {
+        $this->finishOtherLine('assetLines', $this->editingAssetIndex, $index);
         unset($this->assetLines[$index]);
         $this->assetLines = array_values($this->assetLines);
         $this->editingAssetIndex = null;
@@ -448,6 +459,7 @@ class NetWorthTracker extends Component
 
     public function removeLiabilityLine(int $index): void
     {
+        $this->finishOtherLine('liabilityLines', $this->editingLiabilityIndex, $index);
         unset($this->liabilityLines[$index]);
         $this->liabilityLines = array_values($this->liabilityLines);
         $this->editingLiabilityIndex = null;
@@ -455,6 +467,7 @@ class NetWorthTracker extends Component
 
     public function editAssetLine(int $index): void
     {
+        $this->finishOtherLine('assetLines', $this->editingAssetIndex, $index);
         $this->editingAssetIndex = $index;
     }
 
@@ -466,6 +479,7 @@ class NetWorthTracker extends Component
 
     public function editLiabilityLine(int $index): void
     {
+        $this->finishOtherLine('liabilityLines', $this->editingLiabilityIndex, $index);
         $this->editingLiabilityIndex = $index;
     }
 
@@ -475,12 +489,20 @@ class NetWorthTracker extends Component
         $this->editingLiabilityIndex = null;
     }
 
+    private function finishOtherLine(string $property, ?int $editing, int $target): void
+    {
+        if ($editing !== null && $editing !== $target) {
+            $this->formatLineAmount($property, $editing);
+        }
+    }
+
     private function formatLineAmount(string $property, int $index): void
     {
         if (!isset($this->{$property}[$index])) {
             return;
         }
 
+        $this->validateOnly("{$property}.{$index}.amount", $this->lineItemRules($property));
         $this->{$property}[$index]['amount'] = Money::fromPennies(
             Money::normalize($this->{$property}[$index]['amount']),
         );

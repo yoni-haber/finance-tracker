@@ -6,6 +6,7 @@ namespace App\Support\BankStatement;
 
 use App\Models\BankProfile;
 use App\Support\BankStatementConfig;
+use App\Support\Money;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Support\Str;
@@ -20,29 +21,34 @@ readonly class TransactionRowParser
      * Parse a single CSV row into transaction data
      *
      * @param array<int, string|null> $row
-     * @return array{date: Carbon, description: string, amount: float, external_id: null}|null
+     * @return array{date: Carbon, description: string, amount: string, external_id: null}|null
      */
-    public function parseRow(array $row): ?array
+    public function parseRow(array $row, ?string &$reason = null): ?array
     {
         $columns = $this->bankProfile->config['columns'] ?? [];
 
         $date = $this->extractDate($row, $columns['date'] ?? null);
         $description = $this->extractDescription($row, $columns['description'] ?? null);
-        $amount = $this->extractAmount($row, $columns);
+        $pennies = $this->amountPennies($row, $columns);
+        $reason = match (true) {
+            !$date instanceof Carbon => 'Invalid date',
+            $description === null => 'Missing description',
+            mb_strlen($description) > 500 => 'Description exceeds 500 characters',
+            $pennies === null || $pennies === 0 || abs($pennies) > 999999999999 => 'Invalid amount',
+            default => null,
+        };
 
-        if (!$date instanceof Carbon || !$description || $amount === null) {
+        if ($reason !== null) {
             return null;
         }
 
-        // Apply statement type logic
-        if ($this->bankProfile->isCreditCardStatement()) {
-            $amount = -$amount; // Flip sign for credit cards
-        }
-
+        /** @var Carbon $date */
+        /** @var string $description */
+        /** @var int $pennies */
         return [
             'date' => $date,
             'description' => $description,
-            'amount' => $amount,
+            'amount' => Money::fromPennies($this->bankProfile->isCreditCardStatement() ? -$pennies : $pennies),
             'external_id' => null,
         ];
     }
@@ -77,24 +83,9 @@ readonly class TransactionRowParser
             return null;
         }
 
-        $description = $this->normaliseDescription(trim($row[$descriptionIndex] ?? ''));
+        $description = $this->normaliseDescription($row[$descriptionIndex] ?? '');
 
         return $description === '' || $description === '0' ? null : $description;
-    }
-
-    /**
-     * Extract amount from row
-     *
-     * @param array<int, string|null> $row
-     * @param array<string, mixed> $columns
-     */
-    private function extractAmount(array $row, array $columns): ?float
-    {
-        $amountIndex = $columns['amount'] ?? null;
-        $debitIndex = $columns['debit'] ?? null;
-        $creditIndex = $columns['credit'] ?? null;
-
-        return $this->parseAmount($row, $amountIndex, $debitIndex, $creditIndex);
     }
 
     /**
@@ -111,7 +102,11 @@ readonly class TransactionRowParser
 
         foreach ($formats as $format) {
             try {
-                return Carbon::createFromFormat($format, $dateString);
+                $date = Carbon::createFromFormat('!' . $format, $dateString);
+                // PHP accepts impossible dates by overflowing into another month.
+                if (!Carbon::getLastErrors()) {
+                    return $date;
+                }
             } catch (Exception) {
                 continue;
             }
@@ -129,48 +124,35 @@ readonly class TransactionRowParser
     }
 
     /**
-     * Parse amount from row data
-     *
-     * @param array<int, mixed> $row
+     * @param array<int, string|null> $row
+     * @param array<string, int> $columns
      */
-    private function parseAmount(array $row, ?int $amountIndex, ?int $debitIndex, ?int $creditIndex): ?float
+    private function amountPennies(array $row, array $columns): ?int
     {
-        // Single amount column
-        if ($amountIndex !== null) {
-            return $this->parseAmountString($row[$amountIndex] ?? '');
+        if (isset($columns['amount'])) {
+            return $this->parseAmountString($row[$columns['amount']] ?? '');
         }
 
-        // Separate debit/credit columns
-        if ($debitIndex !== null || $creditIndex !== null) {
-            $debit = $debitIndex !== null ?
-                ($this->parseAmountString($row[$debitIndex] ?? '')) ?? 0 : 0;
+        $debit = isset($columns['debit']) ? trim($row[$columns['debit']] ?? '') : '';
+        $credit = isset($columns['credit']) ? trim($row[$columns['credit']] ?? '') : '';
+        $out = $debit === '' ? 0 : $this->parseAmountString($debit);
+        $in = $credit === '' ? 0 : $this->parseAmountString($credit);
 
-            $credit = $creditIndex !== null ?
-                ($this->parseAmountString($row[$creditIndex] ?? '')) ?? 0 : 0;
-
-            return $credit - $debit;
-        }
-
-        return null;
+        return $in === null || $out === null ? null : $in - $out;
     }
 
-    /**
-     * Parse amount string to float
-     */
-    private function parseAmountString(string $amountString): ?float
+    private function parseAmountString(string $amount): ?int
     {
-        if ($amountString === '' || $amountString === '0') {
+        $value = trim($amount);
+        if (preg_match('/^\((.+)\)$/', $value, $match)) {
+            $value = '-' . $match[1];
+        }
+
+        // Only strip separators after verifying that they are thousands groups.
+        if (!preg_match('/^(?|([+-]?)\s*[£$€¥]?|[£$€¥]([+-]))\s*((?:\d{1,10}|\d{1,3}(?:,\d{3}){1,3})(?:\.\d{1,2})?)$/u', $value, $parts)) {
             return null;
         }
 
-        // Remove common currency symbols and whitespace
-        $amountString = preg_replace('/[£$€¥,\s]/', '', $amountString);
-
-        // Handle negative amounts in parentheses
-        if (preg_match('/^\((.+)\)$/', (string) $amountString, $matches)) {
-            $amountString = '-' . $matches[1];
-        }
-
-        return is_numeric($amountString) ? (float) $amountString : null;
+        return Money::normalize($parts[1] . str_replace(',', '', $parts[2]));
     }
 }

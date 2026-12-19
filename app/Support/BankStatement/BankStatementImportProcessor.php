@@ -12,6 +12,7 @@ use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -32,28 +33,41 @@ readonly class BankStatementImportProcessor
             return true;
         }
 
-        // Atomically claim the import by transitioning to parsing.
-        // Only STATUS_UPLOADED and STATUS_FAILED are claimable — STATUS_PARSING means
-        // another worker already holds the claim, and we must not proceed concurrently.
-        // STATUS_FAILED is included so a re-dispatched job can recover after total failure.
-        // The return value of update() is the number of affected rows, so $claimed will either
-        // be 1 (truthy) for the winning worker and 0 (falsy) for other workers.
-        $claimed = BankStatementImport::where('id', $this->bankStatementImport->id)
-            ->whereIn('status', [BankStatementConfig::STATUS_UPLOADED, BankStatementConfig::STATUS_FAILED])
-            ->update(['status' => BankStatementConfig::STATUS_PARSING]);
-
-        $this->bankStatementImport->refresh();
+        $token = (string) Str::uuid();
+        $claimed = BankStatementImport::whereKey($this->bankStatementImport->id)
+            ->where(function ($query): void {
+                $query->whereIn('status', [BankStatementConfig::STATUS_UPLOADED, BankStatementConfig::STATUS_FAILED])
+                    ->orWhere(fn ($query) => $query->where('status', BankStatementConfig::STATUS_PARSING)
+                        ->where('updated_at', '<=', now()->subSeconds(BankStatementConfig::JOB_TIMEOUT_SECONDS)));
+            })->update(['status' => BankStatementConfig::STATUS_PARSING, 'parse_token' => $token]);
 
         if (!$claimed) {
-            // Another worker already claimed it, or it's in a non-processable state.
-            if ($this->bankStatementImport->isParsed()) {
-                return true;
-            }
+            $this->bankStatementImport->refresh();
 
-            return $this->bankStatementImport->isCommitted();
+            return $this->bankStatementImport->isParsed() || $this->bankStatementImport->isCommitted();
         }
 
-        $filePath = sprintf('statements/%s.csv', $this->bankStatementImport->id);
+        try {
+            $this->bankStatementImport->refresh();
+
+            return $this->parse($token);
+        } catch (Throwable $error) {
+            // Retry immediately on a transient failure. A dead worker's lease expires independently.
+            $this->release($token, BankStatementConfig::STATUS_UPLOADED);
+
+            throw $error;
+        }
+    }
+
+    private function release(string $token, string $status): void
+    {
+        BankStatementImport::whereKey($this->bankStatementImport->id)->where('parse_token', $token)
+            ->update(['status' => $status, 'parse_token' => null]);
+    }
+
+    private function parse(string $token): bool
+    {
+        $filePath = BankStatementConfig::statementPath($this->bankStatementImport->id);
         $disk = Storage::disk(BankStatementConfig::statementsDisk());
 
         if (!$this->bankStatementImport->bankProfile) {
@@ -61,7 +75,7 @@ readonly class BankStatementImportProcessor
                 'import_id' => $this->bankStatementImport->id,
                 'error' => 'Bank profile is required for parsing',
             ]);
-            $this->bankStatementImport->update(['status' => BankStatementConfig::STATUS_FAILED]);
+            $this->release($token, BankStatementConfig::STATUS_FAILED);
 
             return false;
         }
@@ -71,7 +85,7 @@ readonly class BankStatementImportProcessor
                 'import_id' => $this->bankStatementImport->id,
                 'error' => 'CSV file not found - ' . $filePath,
             ]);
-            $this->bankStatementImport->update(['status' => BankStatementConfig::STATUS_FAILED]);
+            $this->release($token, BankStatementConfig::STATUS_FAILED);
 
             return false;
         }
@@ -84,13 +98,13 @@ readonly class BankStatementImportProcessor
         // Step 1: Read CSV file
         $csvFileReader = new CsvFileReader($localPath, $this->bankStatementImport->bankProfile);
         try {
-            $rows = $csvFileReader->readRows();
+            $rows = $csvFileReader->readRows(numbered: true);
         } catch (Exception $exception) {
             logger()->error('Bank statement parsing failed', [
                 'import_id' => $this->bankStatementImport->id,
                 'error' => 'CSV file not found - ' . $exception->getMessage(),
             ]);
-            $this->bankStatementImport->update(['status' => BankStatementConfig::STATUS_FAILED]);
+            $this->release($token, BankStatementConfig::STATUS_FAILED);
 
             return false;
         } finally {
@@ -101,22 +115,12 @@ readonly class BankStatementImportProcessor
 
         // Step 2: Parse rows into transactions
         $transactionRowParser = new TransactionRowParser($this->bankStatementImport->bankProfile);
-        $transactions = $this->parseRows($rows->all(), $transactionRowParser);
+        $rejected = [];
+        $transactions = $this->parseRows($rows->all(), $transactionRowParser, $rejected);
+        $detector = new DuplicateDetector($this->bankStatementImport->user_id);
+        $staged = $detector->detectDuplicates(array_values($transactions->all()), $this->bankStatementImport->id);
 
-        // Step 3: Add hashes and detect duplicates
-        $duplicateDetector = new DuplicateDetector($this->bankStatementImport->user_id);
-
-        /** @var Collection<int, array{date: Carbon, description: string, amount: float, external_id: null, hash: string, is_duplicate: bool}> $transactions */
-        $transactions = $transactions->all()
-                |> array_values(...)
-                |> $duplicateDetector->detectDuplicates(...)
-                |> collect(...);
-
-        // Step 4: Save imported transactions and mark parsed — both in one transaction
-        // so a crash between the two operations cannot leave the import in an inconsistent state.
-        $this->saveImportedTransactions($transactions);
-
-        return true;
+        return $this->saveImportedTransactions(collect($staged), $token, $rejected);
     }
 
     /**
@@ -138,7 +142,15 @@ readonly class BankStatementImportProcessor
                 throw new RuntimeException('Unable to create a temporary file for statement parsing.');
             }
 
-            file_put_contents($tempPath, $stream);
+            try {
+                if (file_put_contents($tempPath, $stream) === false) {
+                    throw new RuntimeException('Unable to copy the statement to a temporary file.');
+                }
+            } catch (Throwable $error) {
+                @unlink($tempPath);
+
+                throw $error;
+            }
         } finally {
             fclose($stream);
         }
@@ -150,23 +162,34 @@ readonly class BankStatementImportProcessor
      * Parse CSV rows into transaction data
      *
      * @param array<int, array<int, string|null>> $rows
-     * @return Collection<int, array{date: Carbon, description: string, amount: float, external_id: null}>
+     * @param array<int, string> $rejected
+     * @return Collection<int, array{date: Carbon, description: string, amount: string, external_id: null}>
      */
-    private function parseRows(array $rows, TransactionRowParser $transactionRowParser): Collection
+    private function parseRows(array $rows, TransactionRowParser $transactionRowParser, array &$rejected = []): Collection
     {
-        return collect($rows)->map(function (array $row) use ($transactionRowParser): ?array {
+        /** @var Collection<int, array{date: Carbon, description: string, amount: string, external_id: null}> $transactions */
+        $transactions = collect();
+        foreach ($rows as $number => $row) {
             try {
-                return $transactionRowParser->parseRow($row);
-            } catch (Exception $exception) {
+                $parsed = $transactionRowParser->parseRow($row, $reason);
+            } catch (Exception) {
+                $parsed = null;
+                $reason = 'Unreadable row';
+            }
+
+            if ($parsed === null) {
+                $rejected[$number] = $reason ?? 'Unreadable row';
                 logger()->warning('Failed to parse CSV row', [
                     'import_id' => $this->bankStatementImport->id,
-                    'row' => $row,
-                    'error' => $exception->getMessage(),
+                    'row_number' => $number,
+                    'reason' => $reason,
                 ]);
-
-                return null;
+            } else {
+                $transactions->push($parsed);
             }
-        })->filter();
+        }
+
+        return $transactions;
     }
 
     /**
@@ -175,13 +198,20 @@ readonly class BankStatementImportProcessor
      * Any existing rows are deleted first so re-processing after STATUS_FAILED
      * cannot produce duplicate staged transactions.
      *
-     * @param Collection<int, array{date: Carbon, description: string, amount: float, external_id: null, hash: string, is_duplicate: bool}> $transactions
+     * @param Collection<int, array{date: Carbon|string, description: string, amount: float|string, external_id?: string|null, hash: string, is_duplicate: bool, provisional_duplicate: bool}> $transactions
+     * @param array<int, string> $rejected
      *
      * @throws Throwable
      */
-    private function saveImportedTransactions(Collection $transactions): void
+    private function saveImportedTransactions(Collection $transactions, string $token, array $rejected): bool
     {
-        DB::transaction(function () use ($transactions): void {
+        return DB::transaction(function () use ($transactions, $token, $rejected): bool {
+            $owner = BankStatementImport::whereKey($this->bankStatementImport->id)
+                ->where('parse_token', $token)->lockForUpdate()->first();
+            if (!$owner) {
+                return false;
+            }
+
             // Clear any rows from a previous failed attempt before re-inserting.
             $this->bankStatementImport->importedTransactions()->delete();
 
@@ -195,7 +225,8 @@ readonly class BankStatementImportProcessor
                         'hash' => $transaction['hash'],
                         'original_hash' => $transaction['hash'],
                         'is_duplicate' => $transaction['is_duplicate'],
-                        'external_id' => $transaction['external_id'],
+                        'provisional_duplicate' => $transaction['provisional_duplicate'],
+                        'external_id' => $transaction['external_id'] ?? null,
                         'created_at' => now(),
                         'updated_at' => now(),
                     ])->toArray();
@@ -203,7 +234,9 @@ readonly class BankStatementImportProcessor
                     $this->bankStatementImport->importedTransactions()->insert($data);
                 });
 
-            $this->bankStatementImport->update(['status' => BankStatementConfig::STATUS_PARSED]);
+            $owner->forceFill(['status' => BankStatementConfig::STATUS_PARSED, 'parse_token' => null, 'rejected_rows' => $rejected])->save();
+
+            return true;
         });
     }
 }

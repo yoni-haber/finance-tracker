@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Support;
 
 use App\Models\BankStatementImport;
+use App\Models\ImportedTransaction;
 use App\Models\Transaction;
 use App\Support\BankStatement\DuplicateDetector;
 use Exception;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 
 readonly class StatementImportCommitter
 {
@@ -17,33 +20,50 @@ readonly class StatementImportCommitter
         private BankStatementImport $bankStatementImport,
     ) {}
 
+    /** @param Collection<int, ImportedTransaction> $rows */
+    public static function reviewKey(Collection $rows): string
+    {
+        // An edit or restored duplicate in another tab requires fresh confirmation.
+        $identities = [];
+        foreach ($rows as $row) {
+            $identities[$row->id] = [$row->hash, $row->category_id];
+        }
+        ksort($identities);
+
+        return hash('sha256', serialize($identities));
+    }
+
     /**
      * Commit imported transactions to create real Transaction records.
      *
      * @param array<int, array{token:string, skip:bool}> $decisions
      */
-    public function commit(array $decisions = []): bool
+    public function commit(array $decisions = [], ?string $reviewedRows = null): bool
     {
-        $this->bankStatementImport->refresh(); // Refresh to get latest status
-
-        // Skip if already committed (idempotency)
-        if ($this->bankStatementImport->isCommitted()) {
-            return true;
-        }
-
-        if (!$this->bankStatementImport->isParsed()) {
-            return false;
-        }
-
         try {
-            return DB::transaction(function () use ($decisions): bool {
-                $importedTransactions = $this->bankStatementImport->importedTransactions()
+            return DB::transaction(function () use ($decisions, $reviewedRows): bool {
+                $import = BankStatementImport::forUser($this->bankStatementImport->user_id)
+                    ->lockForUpdate()->findOrFail($this->bankStatementImport->id);
+                if ($import->isCommitted()) {
+                    return true;
+                }
+
+                $detector = new DuplicateDetector($import->user_id);
+                if (!$import->isParsed() || $detector->restoreMissingMatches($import)) {
+                    return false;
+                }
+
+                $importedTransactions = $import->importedTransactions()
                     ->committable()
-                    ->lockForUpdate()  // Add row locking to prevent race conditions
+                    ->lockForUpdate()
                     ->get();
 
+                if ($reviewedRows !== null && $reviewedRows !== self::reviewKey($importedTransactions)) {
+                    return false;
+                }
+
                 // Check again under the row lock. A charge may have appeared since review.
-                $matches = new DuplicateDetector($this->bankStatementImport->user_id)->ledgerMatches($importedTransactions);
+                $matches = $detector->ledgerMatches($importedTransactions);
                 if (array_diff_key($decisions, $matches)) {
                     return false;
                 }
@@ -54,61 +74,44 @@ readonly class StatementImportCommitter
                     }
                 }
 
-                foreach ($importedTransactions as $importedTransaction) {
-                    if (isset($matches[$importedTransaction->id]) && $decisions[$importedTransaction->id]['skip']) {
-                        $importedTransaction->update(['is_duplicate' => true]);
-
-                        continue;
-                    }
-
-                    // For credit cards, parser has already flipped signs for business logic,
-                    // but Transaction table should store positive amounts for expenses
-                    $amount = (float) $importedTransaction->amount;
-
-                    if ($this->bankStatementImport->isCreditCardStatement()) {
-                        // Credit card: flip back to positive amounts, determine type from original CSV logic
-                        $isExpense = $amount < 0; // Negative imported amount = expense
-                        $amount = abs($amount); // Store positive amount
-                        $type = $isExpense ? Transaction::TYPE_EXPENSE : Transaction::TYPE_INCOME;
-                    } else {
-                        // Bank statement: amounts are as-is
-                        $type = $amount >= 0 ? Transaction::TYPE_INCOME : Transaction::TYPE_EXPENSE;
-                        $amount = abs($amount); // Ensure positive amounts for consistency
-                    }
-
-                    // Create real transaction
-                    Transaction::create([
-                        'user_id' => $this->bankStatementImport->user_id,
-                        'date' => $importedTransaction->date,
-                        'description' => $importedTransaction->description,
-                        'amount' => $amount,
-                        'type' => $type,
-                        'source_import_id' => $this->bankStatementImport->id,
-                        'category_id' => $importedTransaction->category_id,
-                        'is_recurring' => false,
-                        'frequency' => null,
-                        'recurring_until' => null,
-                        // Use original_hash so re-uploading the same CSV detects the duplicate
-                        // even if the user edited the description before committing.
-                        'hash' => $importedTransaction->original_hash ?? $importedTransaction->hash,
-                    ]);
-
-                    // Mark imported transaction as committed
-                    $importedTransaction->update(['is_committed' => true]);
+                $skipIds = array_keys(array_filter($decisions, static fn (array $decision): bool => $decision['skip']));
+                if ($skipIds !== []) {
+                    $import->importedTransactions()->whereKey($skipIds)->update(['is_duplicate' => true]);
                 }
 
-                // Update import status
-                $this->bankStatementImport->update(['status' => BankStatementConfig::STATUS_COMMITTED]);
+                $accepted = $importedTransactions->except($skipIds);
+                $timestamp = now();
+                foreach ($accepted->chunk(BankStatementConfig::TRANSACTION_CHUNK_SIZE) as $chunk) {
+                    $payload = [];
+                    foreach ($chunk as $row) {
+                        $pennies = Money::normalize($row->amount);
+                        $payload[] = [
+                            'user_id' => $import->user_id,
+                            'date' => $row->date->toDateString(),
+                            'description' => $row->description,
+                            'amount' => Money::fromPennies(abs($pennies)),
+                            'type' => $pennies < 0 ? Transaction::TYPE_EXPENSE : Transaction::TYPE_INCOME,
+                            'source_import_id' => $import->id,
+                            'category_id' => $row->category_id,
+                            'hash' => $row->original_hash ?? $row->hash,
+                            'created_at' => $timestamp,
+                            'updated_at' => $timestamp,
+                        ];
+                    }
 
-                // Clean up CSV file for GDPR compliance
-                $this->cleanupCsvFile();
+                    Transaction::insert($payload);
+                    $import->importedTransactions()->whereKey($chunk->modelKeys())->update(['is_committed' => true]);
+                }
+
+                $import->update(['status' => BankStatementConfig::STATUS_COMMITTED]);
+                DB::afterCommit($this->cleanupCsvFile(...));
 
                 return true;
             });
         } catch (Exception $exception) {
             logger()->error('Failed to commit statement import', [
                 'import_id' => $this->bankStatementImport->id,
-                'error' => $exception->getMessage(),
+                'error' => $exception::class,
             ]);
 
             return false;
@@ -120,23 +123,19 @@ readonly class StatementImportCommitter
      */
     private function cleanupCsvFile(): void
     {
-        $disk = Storage::disk(BankStatementConfig::statementsDisk());
-        $filePath = BankStatementConfig::statementPath((int) $this->bankStatementImport->id);
-
-        if ($disk->exists($filePath)) {
-            try {
-                $disk->delete($filePath);
-                logger()->info('CSV file deleted for GDPR compliance', [
-                    'import_id' => $this->bankStatementImport->id,
-                    'user_id' => $this->bankStatementImport->user_id,
-                ]);
-            } catch (Exception $e) {
-                // Log but don't fail the transaction - file clean-up is not critical
-                logger()->warning('Failed to delete CSV file after import', [
-                    'import_id' => $this->bankStatementImport->id,
-                    'error' => $e->getMessage(),
-                ]);
-            }
+        try {
+            retry(3, function (): void {
+                $disk = Storage::disk(BankStatementConfig::statementsDisk());
+                $path = BankStatementConfig::statementPath($this->bankStatementImport->id);
+                if ($disk->exists($path) && !$disk->delete($path)) {
+                    throw new RuntimeException('Statement deletion failed.');
+                }
+            }, 100);
+        } catch (Exception $error) {
+            logger()->warning('Failed to delete CSV file after import', [
+                'import_id' => $this->bankStatementImport->id,
+                'error' => $error->getMessage(),
+            ]);
         }
     }
 
@@ -153,7 +152,7 @@ readonly class StatementImportCommitter
             'total' => $transactions->count(),
             'duplicates' => $transactions->where('is_duplicate', true)->count(),
             'new_transactions' => $transactions->where('is_duplicate', false)->count(),
-            'total_amount' => $transactions->where('is_duplicate', false)->sum('amount'),
+            'total_amount' => Money::fromPennies($transactions->where('is_duplicate', false)->sum(static fn (ImportedTransaction $row): int => Money::normalize($row->amount))),
             'committed' => $transactions->where('is_committed', true)->count(),
         ];
     }

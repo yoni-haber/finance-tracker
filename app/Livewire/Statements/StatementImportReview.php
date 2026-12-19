@@ -8,12 +8,13 @@ use App\Models\BankStatementImport;
 use App\Models\Category;
 use App\Models\ImportedTransaction;
 use App\Models\Transaction;
+use App\Support\BankStatement\CategorySuggestions;
 use App\Support\BankStatement\DuplicateDetector;
+use App\Support\Money;
 use App\Support\StatementImportCommitter;
-use Exception;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Support\Collection;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -22,11 +23,16 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 #[Layout('components.layouts.app')]
 #[Title('Review Import')]
 class StatementImportReview extends Component
 {
+    use WithPagination;
+
+    private const int PAGE_SIZE = 25;
+
     public BankStatementImport $import;
 
     public ?int $editingTransactionId = null;
@@ -39,6 +45,9 @@ class StatementImportReview extends Component
     /** @var array<int, array{token:string, skip:bool}> */
     #[Locked]
     public array $ledgerDecisions = [];
+
+    #[Locked]
+    public string $reviewedRows;
 
     public string $viewFilter = 'all';
 
@@ -60,6 +69,7 @@ class StatementImportReview extends Component
 
     public function updatedViewFilter(): void
     {
+        $this->resetPage();
         $this->selectedTransactionIds = [];
         $this->resetValidation('bulk_assign');
     }
@@ -103,16 +113,21 @@ class StatementImportReview extends Component
         if (!$this->import->isParsed()) {
             session()->flash('error', 'Import is not ready for review.');
             $this->redirectRoute('statements.import', navigate: true);
+
+            return;
         }
+
+        new DuplicateDetector($this->import->user_id)->restoreMissingMatches($this->import);
     }
 
     public function render(): View
     {
         $transactions = $this->import->importedTransactions()
             ->orderBy('date', 'desc')
-            ->orderBy('created_at')
+            ->orderBy('created_at')->orderBy('id')
             ->get();
 
+        $this->reviewedRows = StatementImportCommitter::reviewKey($transactions->where('is_duplicate', false));
         $matches = new DuplicateDetector($this->import->user_id)->ledgerMatches($transactions);
         $this->ledgerDecisions = array_intersect_key($this->ledgerDecisions, $matches);
         $unresolved = 0;
@@ -134,7 +149,7 @@ class StatementImportReview extends Component
             'total' => $transactions->count(),
             'duplicates' => $transactions->where('is_duplicate', true)->count(),
             'new_transactions' => $transactions->where('is_duplicate', false)->count(),
-            'total_amount' => $transactions->where('is_duplicate', false)->sum('amount'),
+            'total_amount' => Money::fromPennies($transactions->where('is_duplicate', false)->sum(static fn (ImportedTransaction $row): int => Money::normalize($row->amount))),
         ];
         $needsCategory = fn (ImportedTransaction $importedTransaction): bool => !$importedTransaction->is_duplicate && $importedTransaction->category_id === null;
         $summary['needs_attention'] = $transactions->filter($needsCategory)->count();
@@ -145,13 +160,14 @@ class StatementImportReview extends Component
             ->flatMap(fn ($rows) => $rows->pluck('id'))
             ->all();
         $possibleDuplicateIds = array_unique([...$possibleDuplicateIds, ...array_keys($matches)]);
+        $possibleIds = array_fill_keys($possibleDuplicateIds, true);
         $summary['possible_duplicates'] = count($possibleDuplicateIds);
-        $summary['included_matches'] = $transactions->whereIn('id', $possibleDuplicateIds)->where('is_duplicate', false)->count();
+        $summary['included_matches'] = $transactions->filter(static fn (ImportedTransaction $row): bool => isset($possibleIds[$row->id]) && !$row->is_duplicate)->count();
 
         $visibleTransactions = $transactions->filter(fn (ImportedTransaction $importedTransaction): bool => match ($this->viewFilter) {
             'needs_attention' => $needsCategory($importedTransaction),
             'ready' => !$importedTransaction->is_duplicate && !$needsCategory($importedTransaction),
-            'possible' => in_array($importedTransaction->id, $possibleDuplicateIds, true),
+            'possible' => isset($possibleIds[$importedTransaction->id]),
             'duplicates' => $importedTransaction->is_duplicate,
             default => true,
         })->values();
@@ -166,13 +182,21 @@ class StatementImportReview extends Component
             }
         }
 
+        $page = min($this->getPage(), max(1, (int) ceil($visibleTransactions->count() / self::PAGE_SIZE)));
+        if ($page !== $this->getPage()) {
+            $this->setPage($page);
+        }
+        $rows = $visibleTransactions->forPage($page, self::PAGE_SIZE)->values();
+        $pagination = new LengthAwarePaginator($rows, $visibleTransactions->count(), self::PAGE_SIZE, $page);
+
         return view('livewire.statements.import-review', [
-            'transactions' => $visibleTransactions,
+            'transactions' => $rows,
+            'pagination' => $pagination,
             'ledgerMatches' => $matches,
             'unresolved' => $unresolved,
             'summary' => $summary,
             'possibleDuplicateIds' => $possibleDuplicateIds,
-            'categorySuggestions' => $this->categorySuggestions($visibleTransactions),
+            'categorySuggestions' => CategorySuggestions::forRows($this->import, $rows),
             'bulkSelectionType' => $bulkSelectionType,
             'categories' => Category::forUser((int) Auth::id())
                 ->parents()
@@ -189,8 +213,8 @@ class StatementImportReview extends Component
     {
         return [
             'editForm.description' => 'required|string|max:500',
-            'editForm.amount' => 'required|numeric|min:0.01',
-            'editForm.date' => 'required|date',
+            'editForm.amount' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
+            'editForm.date' => 'required|date_format:Y-m-d',
             'editForm.type' => 'required|in:income,expense',
             'editForm.category_id' => [
                 'nullable',
@@ -216,7 +240,7 @@ class StatementImportReview extends Component
         $this->editingTransactionId = $transactionId;
         $this->editForm = [
             'description' => $importedTransaction->description,
-            'amount' => (string) abs((float) $importedTransaction->amount),
+            'amount' => Money::fromPennies(abs(Money::normalize($importedTransaction->amount))),
             'date' => $importedTransaction->date->toDateString(),
             'type' => $this->determineTransactionType($importedTransaction),
             'category_id' => $importedTransaction->category_id,
@@ -225,36 +249,27 @@ class StatementImportReview extends Component
 
     public function updateTransaction(): void
     {
-        $this->validate();
+        $this->editForm['description'] = Str::squish(Str::upper($this->editForm['description'] ?? ''));
+        $form = $this->validate()['editForm'];
 
         /** @var ImportedTransaction $importedTransaction */
         $importedTransaction = $this->import->importedTransactions()->findOrFail($this->editingTransactionId);
 
-        $normalizedDescription = Str::squish(Str::upper($this->editForm['description'] ?? ''));
-
-        $amount = ($this->editForm['type'] ?? '') === Transaction::TYPE_EXPENSE
-            ? -abs((float) ($this->editForm['amount'] ?? 0))
-            : abs((float) ($this->editForm['amount'] ?? 0));
+        $normalizedDescription = $form['description'];
+        $pennies = Money::normalize($form['amount']);
+        $amount = Money::fromPennies($form['type'] === Transaction::TYPE_EXPENSE ? -$pennies : $pennies);
 
         $identityChanged = $normalizedDescription !== Str::squish(Str::upper($importedTransaction->description))
-            || $amount !== (float) $importedTransaction->amount
-            || ($this->editForm['date'] ?? null) !== $importedTransaction->date->toDateString();
+            || $amount !== $importedTransaction->amount
+            || $form['date'] !== $importedTransaction->date->toDateString();
         if ($identityChanged) {
             unset($this->ledgerDecisions[$importedTransaction->id]);
         }
 
-        $importedTransaction->update([
-            'description' => $normalizedDescription,
-            'amount' => $amount,
-            'date' => $this->editForm['date'] ?? '',
-            'category_id' => ($this->editForm['category_id'] ?? null) ?: null,
-        ]);
-
-        // Regenerate hash using the saved (normalised) values so it matches future imports
         $duplicateDetector = new DuplicateDetector($this->import->user_id);
         $hash = $duplicateDetector->generateTransactionHash(
             $this->import->user_id,
-            $this->editForm['date'] ?? '',
+            $form['date'],
             $amount,
             $normalizedDescription,
         );
@@ -262,6 +277,11 @@ class StatementImportReview extends Component
             ? $duplicateDetector->isDuplicateExcluding($hash, $importedTransaction->id)
             : $importedTransaction->is_duplicate;
         $importedTransaction->update([
+            'description' => $normalizedDescription,
+            'amount' => $amount,
+            'date' => $form['date'],
+            'category_id' => ($form['category_id'] ?? null) ?: null,
+            'provisional_duplicate' => $identityChanged ? $isDuplicate : $importedTransaction->provisional_duplicate,
             'hash' => $hash,
             'is_duplicate' => $isDuplicate,
         ]);
@@ -315,18 +335,14 @@ class StatementImportReview extends Component
         /** @var ImportedTransaction $importedTransaction */
         $importedTransaction = $this->import->importedTransactions()->findOrFail($transactionId);
 
-        $amount = $type === Transaction::TYPE_EXPENSE
-            ? -abs((float) $importedTransaction->amount)
-            : abs((float) $importedTransaction->amount);
+        $pennies = abs(Money::normalize($importedTransaction->amount));
+        $amount = Money::fromPennies($type === Transaction::TYPE_EXPENSE ? -$pennies : $pennies);
 
-        if ($amount === (float) $importedTransaction->amount) {
+        if ($amount === $importedTransaction->amount) {
             return;
         }
 
         unset($this->ledgerDecisions[$transactionId]);
-        $importedTransaction->update(['amount' => $amount, 'category_id' => null]);
-
-        // Regenerate hash using the explicit $amount var, not the post-update model attribute
         $duplicateDetector = new DuplicateDetector($this->import->user_id);
         $hash = $duplicateDetector->generateTransactionHash(
             $this->import->user_id,
@@ -336,9 +352,16 @@ class StatementImportReview extends Component
         );
         $isDuplicate = $duplicateDetector->isDuplicateExcluding($hash, $importedTransaction->id);
         $importedTransaction->update([
+            'amount' => $amount,
+            'category_id' => null,
+            'provisional_duplicate' => $isDuplicate,
             'hash' => $hash,
             'is_duplicate' => $isDuplicate,
         ]);
+
+        if ($isDuplicate) {
+            $this->deselectTransaction($transactionId);
+        }
     }
 
     public function confirmDeleteTransaction(int $transactionId): void
@@ -361,44 +384,7 @@ class StatementImportReview extends Component
 
     private function determineTransactionType(ImportedTransaction $importedTransaction): string
     {
-        if ($this->import->isCreditCardStatement()) {
-            return $importedTransaction->amount < 0 ? Transaction::TYPE_EXPENSE : Transaction::TYPE_INCOME;
-        }
-
-        return $importedTransaction->amount >= 0 ? Transaction::TYPE_INCOME : Transaction::TYPE_EXPENSE;
-    }
-
-    /**
-     * @param Collection<int, ImportedTransaction> $visibleRows
-     * @return array<int, array{id: int, name: string}>
-     */
-    private function categorySuggestions(Collection $visibleRows): array
-    {
-        $ownedCategories = Category::forUser((int) Auth::id())->get(['id', 'name', 'type'])->keyBy('id');
-        $stagedDecisions = $this->import->importedTransactions()->whereNotNull('category_id')
-            ->orderByDesc('updated_at')->get();
-        $suggestions = [];
-        $previous = Transaction::forUser((int) Auth::id())->with('category')
-            ->whereNotNull('category_id')->orderByDesc('id')->limit(500)->get();
-
-        foreach ($visibleRows as $visibleRow) {
-            if ($visibleRow->category_id !== null) {
-                continue;
-            }
-
-            $expectedType = $this->determineTransactionType($visibleRow);
-            $matchingStaged = $stagedDecisions->first(fn (ImportedTransaction $importedTransaction): bool => Str::squish(Str::upper($importedTransaction->description)) === Str::squish(Str::upper($visibleRow->description))
-                && $ownedCategories->get($importedTransaction->category_id)?->type === $expectedType);
-            $matching = $previous->first(fn (Transaction $transaction): bool => Str::squish(Str::upper((string) $transaction->description)) === Str::squish(Str::upper($visibleRow->description))
-                && $ownedCategories->get($transaction->category_id)?->type === $expectedType);
-            $categoryId = $matchingStaged->category_id ?? $matching->category_id ?? null;
-            $suggestedCategory = $categoryId ? $ownedCategories->get($categoryId) : null;
-            if ($suggestedCategory instanceof Category) {
-                $suggestions[$visibleRow->id] = ['id' => $suggestedCategory->id, 'name' => $suggestedCategory->name];
-            }
-        }
-
-        return $suggestions;
+        return Money::normalize($importedTransaction->amount) < 0 ? Transaction::TYPE_EXPENSE : Transaction::TYPE_INCOME;
     }
 
     public function reviewMatches(): void
@@ -431,28 +417,15 @@ class StatementImportReview extends Component
             return;
         }
 
-        try {
-            $statementImportCommitter = new StatementImportCommitter($this->import);
-            $success = $statementImportCommitter->commit($this->ledgerDecisions);
-
-            if ($success) {
-                session()->flash('status', 'Transactions imported successfully.');
-
-                $this->redirectRoute('statements.import');
-            } else {
-                $this->addError('commit', 'Could not import. Review any outstanding matches and try again.');
-            }
-        } catch (Exception $exception) {
-            // Defensive: StatementImportCommitter::commit() catches exceptions internally and returns
-            // false, so this catch block is only reached if an unexpected error occurs outside commit().
-            // The readonly StatementImportCommitter class cannot be mocked by Mockery to force a throw.
-            logger()->error('Failed to commit import', [
-                'import_id' => $this->import->id,
-                'error' => $exception->getMessage(),
-            ]);
-
+        $committer = new StatementImportCommitter($this->import);
+        if (!$committer->commit($this->ledgerDecisions, $this->reviewedRows)) {
             $this->addError('commit', 'Could not import. Review any outstanding matches and try again.');
+
+            return;
         }
+
+        session()->flash('status', 'Transactions imported successfully.');
+        $this->redirectRoute('statements.import');
     }
 
     public function backToImport(): void

@@ -23,6 +23,31 @@ function loginForBrowserTest(User $user): PendingAwaitablePage
     return $pendingAwaitablePage;
 }
 
+it('reviews rejected CSV records and pages without losing selection', function (int $width): void {
+    $user = User::factory()->withoutTwoFactor()->create();
+    $import = BankStatementImport::factory()->for($user)->parsed()->create(['rejected_rows' => [4 => 'Invalid date']]);
+    ImportedTransaction::factory(26)->for($import)->create(['date' => '2026-11-01', 'amount' => '1.25']);
+
+    $page = loginForBrowserTest($user)
+        ->navigate('/statements/review/' . $import->id)
+        ->resize($width, 844)
+        ->click('1 CSV row rejected')
+        ->assertSee('Row 4 · Invalid date')
+        ->assertScript('document.documentElement.scrollWidth <= window.innerWidth', true)
+        ->screenshot(filename: 'rejected-rows-' . $width)
+        ->click('Select visible')
+        ->assertSee('25 selected')
+        ->click('Next')
+        ->assertSee('Page 2 of 2')
+        ->assertSee('25 selected')
+        ->assertScript('document.querySelectorAll("[data-import-row]").length', 1)
+        ->assertScript('document.documentElement.scrollWidth <= window.innerWidth', true);
+    $page->screenshot(filename: 'statement-pages-' . $width)
+        ->click('Previous')
+        ->assertSee('Page 1 of 2')
+        ->assertSee('Deselect visible');
+})->with([1440, 390]);
+
 it('reviews statement rows with clear selection and import scope', function (int $width): void {
     $user = User::factory()->withoutTwoFactor()->create();
     $category = Category::factory()->for($user)->expense()->create(['name' => 'Groceries']);

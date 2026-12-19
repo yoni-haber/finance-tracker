@@ -21,7 +21,8 @@
     "minMsi": 100,
     "minCoveredMsi": 100,
     "timeout": 30,
-    "timeoutsAsEscaped": false,
+    "maxTimeouts": 0,
+    "timeoutsAsEscaped": true,
     "testFramework": "phpunit",
     "phpUnit": {
         "configDir": "."

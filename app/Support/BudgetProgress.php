@@ -21,29 +21,25 @@ class BudgetProgress
         $periodEnd = SelectedPeriod::clamp($month, $year)->startOfMonth()->endOfMonth();
 
         $today = today()->endOfDay();
-        $expenses = $transactions->filter(fn (Transaction $transaction): bool => $transaction->type === Transaction::TYPE_EXPENSE
-            && $transaction->date->lessThanOrEqualTo($periodEnd));
+        $actual = [];
+        $projected = [];
+        foreach ($transactions as $expense) {
+            if ($expense->type !== Transaction::TYPE_EXPENSE || $expense->date->greaterThan($periodEnd)) {
+                continue;
+            }
+            $categoryId = ReportInsights::categoryId($expense);
+            $amount = TransactionImpact::expensePennies($expense);
+            $projected[$categoryId] = ($projected[$categoryId] ?? 0) + $amount;
+            if ($expense->date->lessThanOrEqualTo($today)) {
+                $actual[$categoryId] = ($actual[$categoryId] ?? 0) + $amount;
+            }
+        }
 
-        return $budgets->map(function (Budget $budget) use ($expenses, $today): array {
+        return $budgets->map(function (Budget $budget) use ($actual, $projected): array {
             $limitPennies = Money::normalize($budget->amount);
             $isInvestment = $budget->category->effectiveExpenseTreatment() === Category::TREATMENT_INVESTMENT;
-            $categoryIds = collect([$budget->category_id])
-                ->merge($budget->category->children->pluck('id'))
-                ->all();
-
-            $spentPennies = 0;
-            $projectedPennies = 0;
-            foreach ($expenses as $expense) {
-                if (!in_array($expense->category_id, $categoryIds, true)) {
-                    continue;
-                }
-
-                $amount = TransactionImpact::expensePennies($expense);
-                $projectedPennies += $amount;
-                if ($expense->date->lessThanOrEqualTo($today)) {
-                    $spentPennies += $amount;
-                }
-            }
+            $spentPennies = $actual[$budget->category_id] ?? 0;
+            $projectedPennies = $projected[$budget->category_id] ?? 0;
 
             $percent = $limitPennies > 0
                 ? (int) round($spentPennies * 100 / $limitPennies)
@@ -51,10 +47,7 @@ class BudgetProgress
             $goalMet = $isInvestment && $spentPennies >= $limitPennies;
             $status = $isInvestment
                 ? ($goalMet ? 'goal-met' : 'goal-short')
-                : ($limitPennies === 0 && $spentPennies <= 0 ? 'safe'
-                    : ($spentPennies > $limitPennies ? 'over'
-                    : ($spentPennies >= $limitPennies ? 'limit'
-                        : ($spentPennies * 5 >= $limitPennies * 4 ? 'near' : 'safe'))));
+                : self::spendingStatus($spentPennies, $limitPennies);
 
             return [
                 'category' => $budget->category->name,
@@ -74,6 +67,17 @@ class BudgetProgress
                 'projectedOverspent' => !$isInvestment && $projectedPennies > $limitPennies,
             ];
         });
+    }
+
+    private static function spendingStatus(int $spent, int $limit): string
+    {
+        return match (true) {
+            $limit === 0 && $spent <= 0 => 'safe',
+            $spent > $limit => 'over',
+            $spent === $limit => 'limit',
+            $spent * 5 >= $limit * 4 => 'near',
+            default => 'safe',
+        };
     }
 
     /**

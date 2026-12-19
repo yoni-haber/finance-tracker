@@ -212,9 +212,9 @@ expands earlier occurrences through today. This is the default search in
 **All recorded dates**. Moving the month picker resumes monthly search while
 preserving the query, category, direction and import filters. **View saved
 entry** clears filters and opens the saved month.
-`TransactionManager` uses `projectOccurrencesForRange()` to respect skipped
-dates, end dates and anchored calendar rules. Results are paginated 20 at a
-time, newest first.
+`TransactionSearch` uses `occurrenceDatesForRange()` to respect skipped
+dates, end dates and anchored calendar rules. It sorts by date and ID, then
+replicates only the 20 visible results, newest first.
 
 Dated edits default to **This occurrence only**. The original schedule skips
 that date and an independent entry replaces it. Later edits to the series or
@@ -320,6 +320,8 @@ rewrite existing records; incompatible data must be corrected before migration.
 `MonthlyFlow::totals()` calculates savings as income minus spending and investing.
 Saving-category transfers remain in activity history without reducing the remainder.
 
+The dashboard projects six months once and reuses the latest month for its
+summaries. Budget progress accumulates expenses once by parent category.
 The dashboard and budgets compare two cutoffs for the current month. **Actual to
 date** counts one-off transactions and recurring occurrences dated through today.
 **Projected month-end** adds the remaining scheduled occurrences and future-dated
@@ -407,6 +409,8 @@ the quarterly-frequency migration before saving them. Its rollback refuses while
 quarterly rows exist: convert or remove these schedules before rollback.
 
 The coverage requirement for new/changed executable application PHP is 100%.
+Pull requests check executable lines in the PHPUnit Clover report against
+the application diff.
 CI runs the complete PHPUnit suite with coverage; local checks target the affected
 tests. Infection's configuration requires a 100% mutation score with no escaped
 mutants or timeouts. During feature work,

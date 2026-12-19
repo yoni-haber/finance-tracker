@@ -10,6 +10,7 @@ use Carbon\WeekDay;
 use Database\Factories\TransactionFactory;
 use DateTimeInterface;
 use Eloquent;
+use Generator;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -198,6 +199,17 @@ class Transaction extends Model
      */
     public function projectOccurrencesForRange(DateTimeInterface $rangeStart, DateTimeInterface $rangeEnd): Collection
     {
+        $occurrences = [];
+        foreach ($this->occurrenceDatesForRange($rangeStart, $rangeEnd) as $date) {
+            $occurrences[] = $this->replicateForDate($date);
+        }
+
+        return collect($occurrences);
+    }
+
+    /** @return Generator<int, SupportCarbon> */
+    public function occurrenceDatesForRange(DateTimeInterface $rangeStart, DateTimeInterface $rangeEnd): Generator
+    {
         $start = Carbon::instance($rangeStart)->copy()->startOfDay();
         $end = Carbon::instance($rangeEnd)->copy()->endOfDay();
 
@@ -206,9 +218,11 @@ class Transaction extends Model
         }
 
         if (!$this->is_recurring) {
-            return $this->date->betweenIncluded($start, $end)
-                ? collect([$this->replicateForDate($this->date, false)])
-                : collect();
+            if ($this->date->betweenIncluded($start, $end)) {
+                yield $this->date;
+            }
+
+            return;
         }
 
         $recurringEnd = $this->recurring_until
@@ -216,19 +230,19 @@ class Transaction extends Model
             : null;
 
         if (!in_array($this->frequency, ['weekly', 'monthly', 'quarterly', 'yearly'], true)) {
-            return collect();
+            return;
         }
 
         if ($this->date->greaterThan($end)) {
-            return collect();
+            return;
         }
 
         if ($recurringEnd instanceof Carbon && $start->greaterThan($recurringEnd)) {
-            return collect();
+            return;
         }
 
         if ($recurringEnd instanceof Carbon && $this->date->greaterThan($recurringEnd)) {
-            return collect();
+            return;
         }
 
         $generationEnd = $recurringEnd instanceof Carbon && $recurringEnd->lessThan($end)
@@ -240,7 +254,6 @@ class Transaction extends Model
             ->map(fn (DateTimeInterface|WeekDay|Month|string|int|float|null $date): string => Carbon::parse($date)->toDateString())
             ->flip();
 
-        $occurrences = collect();
         $step = $this->firstStepOnOrAfter($start);
         $occurrenceDate = $this->occurrenceDateForStep($step);
 
@@ -248,14 +261,12 @@ class Transaction extends Model
             $dateKey = $occurrenceDate->toDateString();
 
             if ($occurrenceDate->greaterThanOrEqualTo($start) && !$skippedDates->has($dateKey)) {
-                $occurrences->push($this->replicateForDate($occurrenceDate));
+                yield $occurrenceDate;
             }
 
             $step++;
             $occurrenceDate = $this->occurrenceDateForStep($step);
         }
-
-        return $occurrences;
     }
 
     /**
@@ -318,15 +329,13 @@ class Transaction extends Model
      * - Is marked with a `projected` attribute to indicate whether the occurrence is
      *   derived from recurrence rules or represents the original transaction
      * - Carries over the already-loaded `category` relation to avoid additional queries
-     *
-     * @param  bool  $isProjected  Whether this occurrence is derived from recurrence rules
      */
-    protected function replicateForDate(SupportCarbon $supportCarbon, bool $isProjected = true): self
+    public function replicateForDate(SupportCarbon $supportCarbon): self
     {
         $clone = $this->replicate();
         $clone->id = $this->id;
         $clone->date = $supportCarbon;
-        $clone->setAttribute('projected', $isProjected);
+        $clone->setAttribute('projected', $this->is_recurring);
         $clone->setRelation('category', $this->category);
 
         return $clone;

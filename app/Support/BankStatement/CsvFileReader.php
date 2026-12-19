@@ -24,7 +24,7 @@ readonly class CsvFileReader
      *
      * @throws Exception
      */
-    public function readRows(): Collection
+    public function readRows(bool $numbered = false): Collection
     {
         if (!file_exists($this->filePath)) {
             throw new Exception('CSV file not found: ' . $this->filePath);
@@ -33,24 +33,22 @@ readonly class CsvFileReader
         $file = new SplFileObject($this->filePath, 'r');
 
         $rows = collect();
-        $isFirstRow = true;
+        $record = 0;
         $hasHeader = $this->bankProfile instanceof BankProfile ? ($this->bankProfile->config['has_header'] ?? BankStatementConfig::CSV_HAS_HEADER_DEFAULT) : BankStatementConfig::CSV_HAS_HEADER_DEFAULT;
 
         while (is_array($row = $file->fgetcsv(separator: ',', enclosure: '"', escape: ''))) {
-            if ($isFirstRow && $hasHeader) {
-                $isFirstRow = false;
+            $record++;
+            if ($record === 1 && $hasHeader) {
                 continue;
             }
-
-            $isFirstRow = false;
 
             if (array_filter($row) === []) {
                 continue;
             }
 
-            $rows->push($row);
+            $rows->put($record, $row);
         }
 
-        return $rows;
+        return $numbered ? $rows : $rows->values();
     }
 }

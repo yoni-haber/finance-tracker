@@ -301,4 +301,60 @@ final class TransactionRowParserTest extends TestCase
         $this->assertNotNull($result);
         $this->assertEqualsWithDelta(50.0, $result['amount'], PHP_FLOAT_EPSILON);
     }
+
+    public function test_rejects_invalid_calendar_dates_and_tries_the_next_supported_format(): void
+    {
+        $parser = new TransactionRowParser($this->bankProfile(['date' => 0, 'description' => 1, 'amount' => 2], 'd/m/Y'));
+        $this->assertNull($parser->parseRow(['31/02/2024', 'Lunch', '1']));
+        $parsed = $parser->parseRow(['12/31/2024', 'Lunch', '1']);
+        $this->assertNotNull($parsed);
+        $this->assertSame('2024-12-31', $parsed['date']->toDateString());
+        $parsed = $parser->parseRow(['29/02/2024', 'Lunch', '1']);
+        $this->assertNotNull($parsed);
+        $this->assertSame('2024-02-29', $parsed['date']->toDateString());
+    }
+
+    public function test_blank_or_invalid_debits_and_credits_are_not_zero_purchases(): void
+    {
+        $parser = new TransactionRowParser($this->bankProfile(['date' => 0, 'description' => 1, 'debit' => 2, 'credit' => 3]));
+        foreach ([['', ''], ['N/A', ''], ['12,34', '0'], ['1', 'oops'], ['0', '0.00'], ['0', '1.004'], ['1e3', '']] as [$debit, $credit]) {
+            $this->assertNull($parser->parseRow(['2024-01-01', 'Lunch', $debit, $credit]));
+        }
+        $parsed = $parser->parseRow(['2024-01-01', 'Lunch', '1,234.56', '1,234.57']);
+        $this->assertNotNull($parsed);
+        $this->assertSame('0.01', $parsed['amount']);
+    }
+
+    public function test_staging_limits_apply_after_normalisation(): void
+    {
+        $parser = new TransactionRowParser($this->bankProfile(['date' => 0, 'description' => 1, 'amount' => 2]));
+        $this->assertNull($parser->parseRow(['2024-01-01', str_repeat('ß', 251), '1.00']));
+        $this->assertNull($parser->parseRow(['2024-01-01', 'Large', '10000000000']));
+        $parsed = $parser->parseRow(['2024-01-01', str_repeat('y', 500), '(£9,999,999,999.99)']);
+        $this->assertNotNull($parsed);
+        $this->assertSame('-9999999999.99', $parsed['amount']);
+    }
+
+    public function test_currency_signs_whitespace_and_character_limits(): void
+    {
+        $parser = new TransactionRowParser($this->bankProfile(['date' => 0, 'description' => 1, 'amount' => 2]));
+        $parsed = $parser->parseRow([' 2024-02-29 ', str_repeat('é', 500), ' (4.00) ']);
+        $this->assertNotNull($parsed);
+        $this->assertSame('2024-02-29 00:00:00', $parsed['date']->toDateTimeString());
+        $this->assertSame('-4.00', $parsed['amount']);
+        $parsed = $parser->parseRow(['2024-02-29', 'Test', '£-4.00']);
+        $this->assertNotNull($parsed);
+        $this->assertSame('-4.00', $parsed['amount']);
+        foreach (['1(4)', '(4)2', '3x', 'x2'] as $value) {
+            $this->assertNull($parser->parseRow(['2024-02-29', 'Test', $value]));
+        }
+
+        $split = new TransactionRowParser($this->bankProfile(['date' => 0, 'description' => 1, 'debit' => 2, 'credit' => 3]));
+        $parsed = $split->parseRow(['2024-02-29', 'Test', '1', '  ']);
+        $this->assertNotNull($parsed);
+        $this->assertSame('-1.00', $parsed['amount']);
+        $parsed = $split->parseRow(['2024-02-29', 'Test', '  ', '1']);
+        $this->assertNotNull($parsed);
+        $this->assertSame('1.00', $parsed['amount']);
+    }
 }

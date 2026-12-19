@@ -160,19 +160,24 @@ final class UpcomingPaymentsTest extends TestCase
         $this->assertSame('2026-11-30', $plan->nextDueDate()?->toDateString());
     }
 
-    public function test_each_required_field_is_validated_and_a_one_off_name_is_trimmed(): void
+    #[TestWith(['frequency'])]
+    #[TestWith(['due_on'])]
+    #[TestWith(['amount'])]
+    #[TestWith(['name'])]
+    public function test_a_missing_payment_field_blocks_creation(string $field): void
+    {
+        $input = ['name' => 'Insurance', 'amount' => '650.00', 'due_on' => '2026-11-15', 'frequency' => 'once'];
+        $input[$field] = '';
+        Livewire::actingAs(User::factory()->create())->test(UpcomingPayments::class)
+            ->set($input)->call('save')->assertHasErrors([$field => 'required']);
+        $this->assertDatabaseCount('planned_payments', 0);
+    }
+
+    public function test_a_one_off_name_is_trimmed(): void
     {
         $user = User::factory()->create();
         $valid = ['name' => '  Car insurance  ', 'amount' => '650.00', 'due_on' => '2026-11-15', 'frequency' => 'once'];
 
-        foreach (['name', 'amount', 'due_on', 'frequency'] as $field) {
-            $input = $valid;
-            $input[$field] = '';
-            Livewire::actingAs($user)->test(UpcomingPayments::class)
-                ->set($input)->call('save')->assertHasErrors([$field => 'required']);
-        }
-
-        $this->assertDatabaseCount('planned_payments', 0);
         Livewire::actingAs($user)->test(UpcomingPayments::class)
             ->set($valid)->call('save')->assertHasNoErrors()
             ->assertSet('editingId', null)->assertSet('name', '')->assertSet('amount', '')
@@ -216,6 +221,40 @@ final class UpcomingPaymentsTest extends TestCase
             ->assertHasNoErrors()
             ->assertSet('editingId', $second->id)
             ->assertSet('name', 'Second');
+    }
+
+    public function test_stale_payment_edit_cannot_reset_a_completion(): void
+    {
+        $user = User::factory()->create();
+        $plan = $user->plannedPayments()->create([
+            'name' => 'Water', 'amount' => '30', 'first_due_on' => '2026-01-31', 'frequency' => 'quarterly',
+        ]);
+        $editor = Livewire::actingAs($user)->test(UpcomingPayments::class)->call('edit', $plan->id);
+        Livewire::actingAs($user)->test(UpcomingPayments::class)->call('markDone', $plan->id, '2026-01-31');
+        $editor->set('note', 'New note')->call('save')->assertHasNoErrors();
+        $this->assertSame('New note', $plan->refresh()->note);
+        $this->assertSame(1, $plan->completed_occurrences);
+        $this->assertSame('2026-04-30', $plan->nextDueDate()?->toDateString());
+
+        $editor->call('edit', $plan->id)->set('frequency', 'yearly');
+        $plan->increment('completed_occurrences');
+        $editor->call('save')->assertHasErrors('due_on');
+        $this->assertSame(2, $plan->refresh()->completed_occurrences);
+        $this->assertSame('quarterly', $plan->frequency);
+    }
+
+    #[TestWith(['frequency', 'yearly'])]
+    #[TestWith(['first_due_on', '2026-02-28'])]
+    public function test_stale_schedule_edits_do_not_overwrite_a_new_anchor_or_frequency(string $field, string $value): void
+    {
+        $user = User::factory()->create();
+        $plan = $user->plannedPayments()->create([
+            'name' => 'Water', 'amount' => '30', 'first_due_on' => '2026-01-31', 'frequency' => 'quarterly',
+        ]);
+        $editor = Livewire::actingAs($user)->test(UpcomingPayments::class)->call('edit', $plan->id);
+        $plan->update([$field => $value]);
+        $editor->set('due_on', '2026-05-15')->call('save')->assertHasErrors('due_on');
+        $this->assertSame($value, $plan->refresh()->getRawOriginal($field));
     }
 
     public function test_changing_only_date_or_only_repeat_restarts_schedule(): void

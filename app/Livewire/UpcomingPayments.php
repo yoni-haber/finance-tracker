@@ -13,6 +13,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -37,7 +38,12 @@ class UpcomingPayments extends Component
 
     public ?int $paidCategory = null;
 
+    #[Locked]
     public ?int $editingId = null;
+
+    /** @var array<string, int|string> */
+    #[Locked]
+    public array $originalSchedule = [];
 
     public string $name = '';
 
@@ -80,6 +86,11 @@ class UpcomingPayments extends Component
         $this->amount = $plannedPayment->amount;
         $this->due_on = $plannedPayment->nextDueDate()?->toDateString() ?? $plannedPayment->first_due_on->toDateString();
         $this->frequency = $plannedPayment->frequency;
+        $this->originalSchedule = [
+            'date' => $this->due_on, 'frequency' => $this->frequency,
+            'completed' => $plannedPayment->completed_occurrences,
+            'anchor' => $plannedPayment->first_due_on->toDateString(),
+        ];
         $this->dispatch('open-planned-payment-modal');
     }
 
@@ -108,19 +119,21 @@ class UpcomingPayments extends Component
             ]);
             $this->status = 'Payment plan added.';
         } else {
-            $payment = $this->ownedPayment($this->editingId);
-            $scheduleChanged = $data['frequency'] !== $payment->frequency
-                || $data['due_on'] !== ($payment->nextDueDate()?->toDateString() ?? $payment->first_due_on->toDateString());
-            $payment->fill(['name' => $data['name'], 'note' => $data['note'], 'amount' => $data['amount']]);
-            if ($scheduleChanged) {
-                $payment->fill([
-                    'first_due_on' => $data['due_on'],
-                    'frequency' => $data['frequency'],
-                    'completed_occurrences' => 0,
-                ]);
-            }
+            DB::transaction(function () use ($data): void {
+                $payment = PlannedPayment::where('user_id', Auth::id())->lockForUpdate()->findOrFail($this->editingId);
+                // A note or amount edit must leave another tab's schedule untouched.
+                if ($data['frequency'] !== $this->originalSchedule['frequency'] || $data['due_on'] !== $this->originalSchedule['date']) {
+                    if ($payment->completed_occurrences !== $this->originalSchedule['completed']
+                        || $payment->frequency !== $this->originalSchedule['frequency']
+                        || $payment->first_due_on->toDateString() !== $this->originalSchedule['anchor']) {
+                        throw ValidationException::withMessages(['due_on' => 'This schedule changed. Reopen the plan before editing its dates.']);
+                    }
 
-            $payment->save();
+                    $payment->fill(['first_due_on' => $data['due_on'], 'frequency' => $data['frequency'], 'completed_occurrences' => 0]);
+                }
+
+                $payment->update(['name' => $data['name'], 'note' => $data['note'], 'amount' => $data['amount']]);
+            });
             $this->status = 'Payment plan updated.';
         }
 
@@ -258,7 +271,7 @@ class UpcomingPayments extends Component
 
     public function resetForm(): void
     {
-        $this->reset('editingId', 'name', 'note', 'amount', 'due_on', 'frequency');
+        $this->reset('editingId', 'originalSchedule', 'name', 'note', 'amount', 'due_on', 'frequency');
         $this->resetValidation();
     }
 

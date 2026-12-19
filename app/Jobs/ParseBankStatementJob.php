@@ -67,9 +67,11 @@ class ParseBankStatementJob implements ShouldQueue
      */
     public function failed(Throwable $throwable): void
     {
-        $import = BankStatementImport::find($this->importId);
-
-        $import?->update(['status' => BankStatementConfig::STATUS_FAILED]);
+        BankStatementImport::whereKey($this->importId)
+            ->where(fn ($query) => $query->where('status', BankStatementConfig::STATUS_UPLOADED)
+                ->orWhere(fn ($query) => $query->where('status', BankStatementConfig::STATUS_PARSING)
+                    ->where('updated_at', '<=', now()->subSeconds(BankStatementConfig::JOB_TIMEOUT_SECONDS))))
+            ->update(['status' => BankStatementConfig::STATUS_FAILED, 'parse_token' => null]);
 
         logger()->error('Bank statement parsing job failed permanently', [
             'import_id' => $this->importId,

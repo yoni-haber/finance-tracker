@@ -374,6 +374,27 @@ final class BankStatementImportProcessorTest extends TestCase
         ]);
     }
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_a_partial_copy_is_removed_and_the_import_is_retryable(): void
+    {
+        require __DIR__ . '/../../Fixtures/statement-temp-file.php';
+        $path = tempnam(sys_get_temp_dir(), 'partial_');
+        $this->assertIsString($path);
+        define('STATEMENT_TEMP_PATH', $path);
+        define('FAIL_STATEMENT_COPY', true);
+        $import = BankStatementImport::factory()->create();
+        Storage::fake('local')->put(BankStatementConfig::statementPath($import->id), 'CSV');
+        try {
+            new BankStatementImportProcessor($import)->process();
+            $this->fail('Failed copies must trigger a retry.');
+        } catch (RuntimeException $error) {
+            $this->assertSame('Unable to copy the statement to a temporary file.', $error->getMessage());
+            $this->assertFileDoesNotExist($path);
+            $this->assertTrue($import->refresh()->isUploaded());
+        }
+    }
+
     public function test_cleans_up_temporary_file_after_processing(): void
     {
         $tempPattern = sys_get_temp_dir() . '/statement_*';
@@ -661,6 +682,6 @@ final class BankStatementImportProcessorTest extends TestCase
         Log::shouldHaveReceived('warning')
             ->once()
             ->with('Failed to parse CSV row', Mockery::on(fn ($ctx): bool => $ctx['import_id'] === $import->id
-                && $ctx['error'] === 'DB error'));
+                && $ctx === ['import_id' => $import->id, 'row_number' => 0, 'reason' => 'Unreadable row']));
     }
 }
