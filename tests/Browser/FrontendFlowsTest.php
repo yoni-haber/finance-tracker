@@ -466,17 +466,34 @@ it('keeps the current appearance during both page swaps and history restores', f
     $page->script(<<<'JS'
         window.Flux.appearance = 'dark';
         window.swapThemes = [];
+        window.periodFades = [];
+        // Force layout as soon as the new controls are inserted, before the theme is restored.
+        document.addEventListener('livewire:navigating', event => {
+            event.detail.onSwap(() => document.querySelector('.app-period-select').getBoundingClientRect());
+        }, { capture: true });
         document.addEventListener('livewire:navigating', event => {
             event.detail.onSwap(() => window.swapThemes.push(document.documentElement.classList.contains('dark')));
         });
+        document.addEventListener('transitionrun', event => {
+            if (event.target.matches('.app-period-select') && ['color', 'background-color'].includes(event.propertyName)) {
+                window.periodFades.push(event.propertyName);
+            }
+        });
         JS);
+    $month = today()->startOfMonth()->subMonth();
+    $year = today()->year - 1;
     $page->assertScript('document.documentElement.classList.contains("dark")', true)
         ->click('Transactions')->assertPathIs('/transactions')
-        ->assertScript('window.swapThemes[0]', true);
+        ->assertScript('window.swapThemes[0]', true)
+        ->select('select[aria-label="Month"]', $month->format('n'))
+        ->assertSeeIn('#transaction-search-scope', $month->format('F') . ' ' . today()->year)
+        ->select('select[aria-label="Year"]', (string) $year)
+        ->assertSeeIn('#transaction-search-scope', $month->format('F') . ' ' . $year);
     $page->script('window.Flux.appearance = "light"');
     $page->assertScript('document.documentElement.classList.contains("dark")', false)
         ->back()->assertPathIs('/dashboard')
         ->assertScript('window.swapThemes[1]', false)
+        ->assertScript('window.periodFades.length', 0)
         ->assertNoJavaScriptErrors();
 });
 

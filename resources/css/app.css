@@ -122,12 +122,17 @@ html {
     }
 
     .figure-roll [data-previous] {
-        animation: roll-digit 420ms cubic-bezier(0.22, 0.8, 0.25, 1) backwards;
+        animation: roll-digit 500ms cubic-bezier(0.22, 0.8, 0.25, 1) backwards;
     }
 
     [data-saved-row]:focus {
         animation: highlight-entry 700ms ease-out;
     }
+}
+
+/* Apply the period colours immediately when navigation restores the theme. */
+.app-period-controls :is(button, select) {
+    transition-property: box-shadow, translate, scale;
 }
 
 .figure-roll {
