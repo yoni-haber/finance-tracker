@@ -34,10 +34,11 @@ readonly class DuplicateDetector
         $result = [];
         foreach ($transactions as $index => $transaction) {
             $hash = $hashes[$index];
+            $isDuplicate = $known[$hash] ?? false;
             $result[] = $transaction + [
                 'hash' => $hash,
-                'is_duplicate' => isset($known[$hash]),
-                'provisional_duplicate' => isset($known[$hash]),
+                'is_duplicate' => $isDuplicate,
+                'provisional_duplicate' => $isDuplicate,
             ];
         }
 
@@ -52,7 +53,7 @@ readonly class DuplicateDetector
         return hash(BankStatementConfig::HASH_ALGORITHM, implode('|', [$userId, $day, $decimal, $description]));
     }
 
-    /** @param list<string> $hashes
+    /** @param array<int, string> $hashes
      * @return array<string, true>
      */
     private function knownHashes(array $hashes, ?int $importId): array
@@ -96,12 +97,18 @@ readonly class DuplicateDetector
     public function restoreMissingMatches(BankStatementImport $import): bool
     {
         $skipped = $import->importedTransactions()->where('provisional_duplicate', true)->pluck('hash', 'id');
-        $known = $this->knownHashes(array_values($skipped->all()), $import->id);
+        $known = $this->knownHashes($skipped->all(), $import->id);
         $missing = $skipped->reject(static fn (string $hash): bool => isset($known[$hash]));
 
-        return $missing->isNotEmpty() && $import->importedTransactions()
-            ->whereKey($missing->keys())->where('provisional_duplicate', true)
-            ->update(['is_duplicate' => false, 'provisional_duplicate' => false]) > 0;
+        if ($missing->isEmpty()) {
+            return false;
+        }
+
+        // Even if another review restored the rows first, the current decision is stale.
+        $import->importedTransactions()->whereKey($missing->keys())->where('provisional_duplicate', true)
+            ->update(['is_duplicate' => false, 'provisional_duplicate' => false]);
+
+        return true;
     }
 
     /**

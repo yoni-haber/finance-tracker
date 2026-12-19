@@ -83,6 +83,16 @@ final class TransactionTest extends TestCase
         $this->assertSame([$expected->id], $filtered->pluck('id')->all());
     }
 
+    public function test_disabling_recurrence_ignores_a_leftover_frequency(): void
+    {
+        $transaction = Transaction::factory()->recurring('weekly')->make([
+            'date' => '2024-02-01', 'is_recurring' => false, 'category_id' => null,
+        ]);
+
+        $dates = $transaction->occurrenceDatesForRange(Carbon::parse('2024-02-01'), Carbon::parse('2024-02-29'));
+        $this->assertSame(['2024-02-01'], collect($dates)->map->toDateString()->all());
+    }
+
     public function test_non_recurring_transaction_in_month_returns_clone(): void
     {
         $transaction = Transaction::factory()->create([

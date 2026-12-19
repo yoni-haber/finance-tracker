@@ -118,7 +118,7 @@ readonly class BankStatementImportProcessor
         $rejected = [];
         $transactions = $this->parseRows($rows->all(), $transactionRowParser, $rejected);
         $detector = new DuplicateDetector($this->bankStatementImport->user_id);
-        $staged = $detector->detectDuplicates(array_values($transactions->all()), $this->bankStatementImport->id);
+        $staged = $detector->detectDuplicates($transactions, $this->bankStatementImport->id);
 
         return $this->saveImportedTransactions(collect($staged), $token, $rejected);
     }
@@ -163,12 +163,11 @@ readonly class BankStatementImportProcessor
      *
      * @param array<int, array<int, string|null>> $rows
      * @param array<int, string> $rejected
-     * @return Collection<int, array{date: Carbon, description: string, amount: string, external_id: null}>
+     * @return list<array{date: Carbon, description: string, amount: string, external_id: null}>
      */
-    private function parseRows(array $rows, TransactionRowParser $transactionRowParser, array &$rejected = []): Collection
+    private function parseRows(array $rows, TransactionRowParser $transactionRowParser, array &$rejected = []): array
     {
-        /** @var Collection<int, array{date: Carbon, description: string, amount: string, external_id: null}> $transactions */
-        $transactions = collect();
+        $transactions = [];
         foreach ($rows as $number => $row) {
             try {
                 $parsed = $transactionRowParser->parseRow($row, $reason);
@@ -185,7 +184,7 @@ readonly class BankStatementImportProcessor
                     'reason' => $reason,
                 ]);
             } else {
-                $transactions->push($parsed);
+                $transactions[] = $parsed;
             }
         }
 

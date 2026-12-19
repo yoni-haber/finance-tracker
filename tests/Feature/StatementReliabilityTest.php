@@ -8,6 +8,7 @@ use App\Jobs\ParseBankStatementJob;
 use App\Livewire\Statements\StatementImportReview;
 use App\Models\BankProfile;
 use App\Models\BankStatementImport;
+use App\Models\Category;
 use App\Models\ImportedTransaction;
 use App\Models\Transaction;
 use App\Models\User;
@@ -148,9 +149,63 @@ final class StatementReliabilityTest extends TestCase
             $review->call('commitImport')->assertHasErrors('commit');
             $this->assertDatabaseCount('transactions', 0);
         }
+        $restored = $second->importedTransactions()->sole();
+        $this->assertFalse($restored->provisional_duplicate);
+        $this->assertFalse($restored->is_duplicate);
         $review->assertDontSee('Duplicate · skipped')->call('commitImport')->assertRedirect();
         $this->assertSame('3.45', Transaction::sole()->amount);
         $this->assertTrue($detector->detectDuplicates([$row])[0]['is_duplicate']);
+    }
+
+    public function test_a_committed_import_cannot_have_skips_reopened_by_a_review_url(): void
+    {
+        $import = $this->upload();
+        $import->update(['status' => 'committed']);
+        $row = ImportedTransaction::factory()->for($import)->duplicate()->create(['provisional_duplicate' => true]);
+
+        Livewire::actingAs($import->user)->test(StatementImportReview::class, ['importId' => $import->id])
+            ->assertRedirect(route('statements.import'));
+        $this->assertTrue($row->refresh()->is_duplicate);
+        $this->assertTrue($row->provisional_duplicate);
+    }
+
+    public function test_edit_in_another_tab_requires_confirmation_and_preserves_the_source_hash(): void
+    {
+        Storage::fake('local');
+        $import = $this->upload();
+        $import->update(['status' => 'parsed']);
+        $original = sha1('original purchase');
+        $row = ImportedTransaction::factory()->for($import)->expense(5)->create([
+            'hash' => $original, 'original_hash' => $original,
+        ]);
+        $review = Livewire::actingAs($import->user)->test(StatementImportReview::class, ['importId' => $import->id]);
+        Livewire::test(StatementImportReview::class, ['importId' => $import->id])
+            ->call('editTransaction', $row->id)->set('editForm.amount', '7.25')
+            ->call('updateTransaction')->assertHasNoErrors();
+
+        $this->assertNotSame($original, $row->refresh()->hash);
+        $review->call('commitImport')->assertHasErrors('commit');
+        $this->assertDatabaseCount('transactions', 0);
+        $review->call('commitImport')->assertRedirect();
+        $this->assertDatabaseHas('transactions', ['amount' => '7.25', 'hash' => $original, 'type' => 'expense']);
+    }
+
+    public function test_legacy_zero_rows_use_the_same_direction_for_suggestions_and_commit(): void
+    {
+        // Older parsers could stage a zero before validation was tightened.
+        Storage::fake('local');
+        $import = $this->upload();
+        $import->update(['status' => 'parsed']);
+        $category = Category::factory()->for($import->user)->income()->create();
+        ImportedTransaction::factory()->for($import)->income(3)->create([
+            'description' => 'REFUND', 'category_id' => $category->id,
+        ]);
+        $row = ImportedTransaction::factory()->for($import)->create(['description' => 'REFUND', 'amount' => '0.00']);
+
+        $review = Livewire::actingAs($import->user)->test(StatementImportReview::class, ['importId' => $import->id]);
+        $review->assertViewHas('categorySuggestions', fn (array $items): bool => $items[$row->id]['id'] === $category->id);
+        $review->call('commitImport')->assertRedirect();
+        $this->assertDatabaseHas('transactions', ['amount' => '0.00', 'type' => 'income']);
     }
 
     public function test_restoring_a_duplicate_in_another_tab_requires_fresh_confirmation(): void
@@ -216,6 +271,33 @@ final class StatementReliabilityTest extends TestCase
             ->assertViewHas('summary', fn ($summary): bool => $summary['total_amount'] === '0.25');
         $review->call('commitImport')->assertRedirect();
         $this->assertDatabaseCount('transactions', 25);
+    }
+
+    public function test_only_the_first_restoration_requires_new_confirmation(): void
+    {
+        $import = $this->upload();
+        $import->update(['status' => 'parsed']);
+        $explicit = ImportedTransaction::factory()->for($import)->duplicate()->create();
+        $automatic = ImportedTransaction::factory()->for($import)->duplicate()->create(['provisional_duplicate' => true]);
+        $detector = new DuplicateDetector($import->user_id);
+
+        $this->assertTrue($detector->restoreMissingMatches($import));
+        $this->assertFalse($automatic->refresh()->is_duplicate);
+        $this->assertFalse($automatic->provisional_duplicate);
+        $this->assertTrue($explicit->refresh()->is_duplicate);
+        $this->assertFalse($detector->restoreMissingMatches($import));
+    }
+
+    public function test_repeated_purchases_only_need_one_hash_lookup_batch(): void
+    {
+        $import = $this->upload();
+        $row = ['date' => '2026-05-01', 'description' => 'Tea', 'amount' => '-2.30'];
+        $count = BankStatementConfig::TRANSACTION_CHUNK_SIZE + 1;
+        $this->expectsDatabaseQueryCount(2);
+
+        $rows = new DuplicateDetector($import->user_id)->detectDuplicates(array_fill(0, $count, $row));
+        $this->assertCount($count, $rows);
+        $this->assertSame([], array_filter(array_column($rows, 'is_duplicate')));
     }
 
     #[TestWith([1])]

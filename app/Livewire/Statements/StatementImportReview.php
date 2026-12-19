@@ -182,10 +182,12 @@ class StatementImportReview extends Component
             }
         }
 
-        $page = min($this->getPage(), max(1, (int) ceil($visibleTransactions->count() / self::PAGE_SIZE)));
+        $page = min($this->getPage(), (int) ceil($visibleTransactions->count() / self::PAGE_SIZE));
         if ($page !== $this->getPage()) {
+            // Livewire normalises an empty result (page zero) to the first page.
             $this->setPage($page);
         }
+        $page = $this->getPage();
         $rows = $visibleTransactions->forPage($page, self::PAGE_SIZE)->values();
         $pagination = new LengthAwarePaginator($rows, $visibleTransactions->count(), self::PAGE_SIZE, $page);
 
