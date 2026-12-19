@@ -482,13 +482,14 @@ it('keeps the current appearance during both page swaps and history restores', f
         JS);
     $month = today()->startOfMonth()->subMonth();
     $year = today()->year - 1;
+    $searchPeriod = 'document.querySelector("#transaction-search-scope").selectedOptions[0].label';
     $page->assertScript('document.documentElement.classList.contains("dark")', true)
         ->click('Transactions')->assertPathIs('/transactions')
         ->assertScript('window.swapThemes[0]', true)
         ->select('select[aria-label="Month"]', $month->format('n'))
-        ->assertSeeIn('#transaction-search-scope', $month->format('F') . ' ' . today()->year)
+        ->assertScript($searchPeriod, $month->format('F') . ' ' . today()->year)
         ->select('select[aria-label="Year"]', (string) $year)
-        ->assertSeeIn('#transaction-search-scope', $month->format('F') . ' ' . $year);
+        ->assertScript($searchPeriod, $month->format('F') . ' ' . $year);
     $page->script('window.Flux.appearance = "light"');
     $page->assertScript('document.documentElement.classList.contains("dark")', false)
         ->back()->assertPathIs('/dashboard')
