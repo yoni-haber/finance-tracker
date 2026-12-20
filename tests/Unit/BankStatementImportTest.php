@@ -144,6 +144,9 @@ final class BankStatementImportTest extends TestCase
         $importsForUser1 = BankStatementImport::forUser($user1->id)->get();
         $importsForUser2 = BankStatementImport::forUser($user2->id)->get();
 
+        $query = BankStatementImport::query()->whereKey($importsForUser1->modelKeys());
+        $this->assertSame($query, $query->getModel()->scopeForUser($query, $user2->id));
+        $this->assertFalse($query->exists());
         $this->assertCount(3, $importsForUser1);
         $this->assertCount(2, $importsForUser2);
     }

@@ -48,6 +48,14 @@ final class TransactionTest extends TestCase
 
         $this->assertCount(2, Transaction::forMonthYear(1, 2024)->get());
 
+        // Applying public scopes to an existing builder must retain its user constraints.
+        $query = Transaction::query()->whereBetween('date', ['2024-01-01', '2024-02-29']);
+        $model = $query->getModel();
+        $this->assertSame($query, $model->scopeForUser($query, $user->id));
+        $this->assertSame([$februaryIncome->id], $model->scopeIncome(clone $query)->pluck('id')->all());
+        $this->assertSame([$januaryExpense->id], $model->scopeExpense(clone $query)->pluck('id')->all());
+        $this->assertSame([$januaryExpense->id], $model->scopeForMonthYear($query, 1, 2024)->pluck('id')->all());
+
         $this->assertCount(
             1,
             Transaction::forUser($user->id)->forMonthYear(1, 2024)->forCategory($food->id)->get(),
@@ -73,6 +81,16 @@ final class TransactionTest extends TestCase
 
         $this->assertSame($query, $filtered);
         $this->assertSame([$expected->id], $filtered->pluck('id')->all());
+    }
+
+    public function test_disabling_recurrence_ignores_a_leftover_frequency(): void
+    {
+        $transaction = Transaction::factory()->recurring('weekly')->make([
+            'date' => '2024-02-01', 'is_recurring' => false, 'category_id' => null,
+        ]);
+
+        $dates = $transaction->occurrenceDatesForRange(Carbon::parse('2024-02-01'), Carbon::parse('2024-02-29'));
+        $this->assertSame(['2024-02-01'], collect($dates)->map->toDateString()->all());
     }
 
     public function test_non_recurring_transaction_in_month_returns_clone(): void

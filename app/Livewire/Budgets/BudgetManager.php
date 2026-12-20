@@ -56,7 +56,7 @@ class BudgetManager extends Component
     {
         $userId = (int) Auth::id();
 
-        $budgets = Budget::with('category.children')
+        $budgets = Budget::with('category')
             ->where('user_id', $userId)
             ->where('month', $this->periodMonth)
             ->where('year', $this->periodYear)

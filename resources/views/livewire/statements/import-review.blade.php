@@ -9,7 +9,7 @@
     $statementType = $import->statement_type === 'credit_card' ? 'Credit card statement' : 'Bank statement';
     $statementDetails = $import->bankProfile ? $import->bankProfile->name . ' · ' . $statementType : $statementType;
     $netLabel = $summary['total_amount'] >= 0 ? 'Net money in' : 'Net money out';
-    $netAmount = Money::format(abs($summary['total_amount']));
+    $netAmount = Money::format(ltrim($summary['total_amount'], '-'));
     $netTone = $summary['total_amount'] <=> 0;
     $reviewFilters = [
         'all' => ['All', $summary['total']],
@@ -60,6 +60,20 @@
             <button type="button" wire:click="backToImport" @disabled($isEditing) class="app-link inline-flex min-h-11 items-center text-sm">Back to imports</button>
         </div>
     </section>
+
+    @if ($import->rejected_rows)
+        <details class="app-card px-4 py-2 text-sm sm:px-6">
+            <summary class="cursor-pointer py-3 font-medium text-finance-warning">
+                {{ count($import->rejected_rows) }} {{ Str::plural('CSV row', count($import->rejected_rows)) }} rejected
+            </summary>
+            <p class="mb-2 app-muted">These rows are excluded. Check the original file and bank profile before importing.</p>
+            <ul class="max-h-48 divide-y divide-app-border overflow-y-auto tabular-nums" aria-label="Rejected CSV rows" tabindex="0">
+                @foreach ($import->rejected_rows as $number => $reason)
+                    <li class="py-2">Row {{ $number }} · {{ $reason }}</li>
+                @endforeach
+            </ul>
+        </details>
+    @endif
 
     @if (count($selectedTransactionIds) > 0)
         <section class="app-card sticky top-3 z-20 border-emerald-200 p-4 dark:border-emerald-800" id="bulk-actions" tabindex="-1" aria-label="Bulk actions">
@@ -113,7 +127,11 @@
                     } }}
                 </p>
                 <div class="order-2 mt-2 text-xs app-muted sm:order-none sm:mt-3">
-                    <p>Showing {{ $transactions->count() }} of {{ $summary['total'] }} transactions</p>
+                    @if ($pagination->hasPages())
+                        <p>Showing {{ $pagination->firstItem() }}–{{ $pagination->lastItem() }} of {{ $pagination->total() }} transactions</p>
+                    @else
+                        <p>Showing {{ $transactions->count() }} of {{ $summary['total'] }} transactions</p>
+                    @endif
                     <p class="mt-1">Checkboxes are for bulk actions only.</p>
                 </div>
                 @if ($visibleSelectableIds !== [])
@@ -133,7 +151,7 @@
                     $rowType = $transaction->amount < 0 ? Transaction::TYPE_EXPENSE : Transaction::TYPE_INCOME;
                     $rowAmount = Money::displayPennies(Money::normalize($transaction->amount), true);
                     $rowLabel = $transaction->description . ' · ' . $transaction->date->format('j M Y')
-                        . ' · ' . $rowAmount . ' · Row ' . $loop->iteration;
+                        . ' · ' . $rowAmount . ' · Row ' . ($pagination->firstItem() + $loop->index);
                 @endphp
                 <li wire:key="import-row-{{ $transaction->id }}" data-import-row="{{ $transaction->id }}" tabindex="-1" class="min-w-0 px-4 py-4 sm:px-6 {{ $transaction->is_duplicate ? 'bg-zinc-50 dark:bg-zinc-900/50' : '' }}">
                     @if ($editingTransactionId === $transaction->id)
@@ -237,6 +255,15 @@
                 </li>
             @endforelse
         </ul>
+        @if ($pagination->hasPages())
+            <nav aria-label="Statement pages" class="flex items-center justify-between gap-2 border-t border-app-border px-4 py-2 text-sm sm:px-6">
+                <button type="button" wire:click="previousPage" @disabled($isEditing || $pagination->onFirstPage())
+                        class="app-link min-h-11 disabled:opacity-50">Previous</button>
+                <span class="tabular-nums app-muted" aria-live="polite">Page {{ $pagination->currentPage() }} of {{ $pagination->lastPage() }}</span>
+                <button type="button" wire:click="nextPage" @disabled($isEditing || !$pagination->hasMorePages())
+                        class="app-link min-h-11 disabled:opacity-50">Next</button>
+            </nav>
+        @endif
     </section>
 
     <div class="app-card sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 bg-white p-3 dark:bg-zinc-900 sm:gap-4 sm:px-6 sm:py-4" data-import-footer>

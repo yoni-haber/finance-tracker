@@ -28,6 +28,21 @@ final class BankStatementImportProcessorTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_claiming_a_statement_reloads_the_current_profile_before_parsing(): void
+    {
+        $import = BankStatementImport::factory()->create();
+        $import->load('bankProfile');
+        $profile = $import->bankProfile()->firstOrFail();
+        $profile->update(['config' => [
+            'columns' => ['date' => 2, 'description' => 0, 'amount' => 1],
+            'date_format' => 'Y-m-d', 'has_header' => true,
+        ]]);
+        Storage::fake('local')->put(BankStatementConfig::statementPath($import->id), "Shop,Value,Day\nLunch,12.35,2026-02-28");
+
+        $this->assertTrue(new BankStatementImportProcessor($import)->process());
+        $this->assertSame('LUNCH', $import->importedTransactions()->sole()->description);
+    }
+
     public function test_parses_single_amount_column_csv(): void
     {
         $user = User::factory()->create();
@@ -374,6 +389,50 @@ final class BankStatementImportProcessorTest extends TestCase
         ]);
     }
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_a_reader_failure_still_removes_the_local_statement(): void
+    {
+        require __DIR__ . '/../../Fixtures/statement-temp-file.php';
+        $path = tempnam(sys_get_temp_dir(), 'unreadable_');
+        $this->assertIsString($path);
+        define('STATEMENT_TEMP_PATH', $path);
+        define('FAIL_STATEMENT_READ', $path);
+        $import = BankStatementImport::factory()->create();
+        Storage::fake('local')->put(BankStatementConfig::statementPath($import->id), 'CSV');
+
+        try {
+            $this->assertFalse(new BankStatementImportProcessor($import)->process());
+            $this->assertTrue($import->refresh()->isFailed());
+            $this->assertFileDoesNotExist($path);
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_a_partial_copy_is_removed_and_the_import_is_retryable(): void
+    {
+        require __DIR__ . '/../../Fixtures/statement-temp-file.php';
+        $path = tempnam(sys_get_temp_dir(), 'partial_');
+        $this->assertIsString($path);
+        define('STATEMENT_TEMP_PATH', $path);
+        define('FAIL_STATEMENT_COPY', true);
+        $import = BankStatementImport::factory()->create();
+        Storage::fake('local')->put(BankStatementConfig::statementPath($import->id), 'CSV');
+        try {
+            new BankStatementImportProcessor($import)->process();
+            $this->fail('Failed copies must trigger a retry.');
+        } catch (RuntimeException $error) {
+            $this->assertSame('Unable to copy the statement to a temporary file.', $error->getMessage());
+            $this->assertFileDoesNotExist($path);
+            $this->assertTrue($import->refresh()->isUploaded());
+        }
+    }
+
     public function test_cleans_up_temporary_file_after_processing(): void
     {
         $tempPattern = sys_get_temp_dir() . '/statement_*';
@@ -661,6 +720,6 @@ final class BankStatementImportProcessorTest extends TestCase
         Log::shouldHaveReceived('warning')
             ->once()
             ->with('Failed to parse CSV row', Mockery::on(fn ($ctx): bool => $ctx['import_id'] === $import->id
-                && $ctx['error'] === 'DB error'));
+                && $ctx === ['import_id' => $import->id, 'row_number' => 0, 'reason' => 'Unreadable row']));
     }
 }

@@ -9,17 +9,15 @@ use App\Livewire\PeriodSelector;
 use App\Models\BankStatementImport;
 use App\Models\Category;
 use App\Models\Transaction;
-use App\Support\Money;
 use App\Support\MonthlyFlow;
 use App\Support\SelectedPeriod;
 use App\Support\TransactionEditor;
 use App\Support\TransactionReport;
+use App\Support\TransactionSearch;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Contracts\View\View;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
@@ -143,14 +141,6 @@ class TransactionManager extends Component
     {
         $userId = (int) Auth::id();
 
-        // Form categories: only those matching the currently selected type, grouped by parent.
-        $formCategories = Category::forUser($userId)
-            ->where('type', $this->type)
-            ->parents()
-            ->with('children')
-            ->orderBy('name')
-            ->get();
-
         // Filter categories: all parent categories with children eager-loaded (type-independent).
         $filterCategories = Category::forUser($userId)
             ->parents()
@@ -182,61 +172,10 @@ class TransactionManager extends Component
         $monthSearch = $searching && $this->searchScope === 'month';
 
         if ($searching || $showingRecorded) {
-            $pattern = '%' . $search . '%';
-            $amount = $this->searchAmount($search);
-            $direction = match (true) {
-                str_starts_with($search, '+') => Transaction::TYPE_INCOME,
-                str_starts_with($search, '-'), str_starts_with($search, '−') => Transaction::TYPE_EXPENSE,
-                default => null,
-            };
-            $start = $monthSearch ? $this->selectedPeriod()->startOfMonth() : null;
-            $through = $start?->endOfMonth() ?? today()->endOfDay();
-
-            $query = Transaction::forUser($userId)
-                ->forCategory($effectiveCategoryFilter)
-                ->with('category.parent')
-                ->when($this->filterImportId, fn (Builder $builder) => $builder->where('source_import_id', $this->filterImportId))
-                ->when($this->filterType, fn (Builder $builder): Builder => $this->applyTypeFilter($builder))
-                ->when($searching, function (Builder $query) use ($pattern, $amount, $through, $start, $direction): void {
-                    $query->whereDate('date', '<=', $through)->with('occurrenceExceptions');
-                    if ($start instanceof CarbonImmutable) {
-                        $query->where(fn (Builder $candidate) => $candidate->where('is_recurring', true)
-                            ->orWhereDate('date', '>=', $start));
-                    }
-                    if ($direction && $amount !== null) {
-                        $query->where('type', $direction)->where('amount', $amount);
-                    } else {
-                        $query->where(function (Builder $builder) use ($pattern, $amount): void {
-                            $builder->where('description', 'like', $pattern)
-                                ->orWhereHas('category', function (Builder $builder) use ($pattern): void {
-                                    $builder->where('name', 'like', $pattern)
-                                        ->orWhereHas('parent', fn (Builder $builder) => $builder->where('name', 'like', $pattern));
-                                });
-
-                            if ($amount !== null) {
-                                $builder->orWhere('amount', $amount);
-                            }
-                        });
-                    }
-                })
-                ->orderByDesc('date')
-                ->orderByDesc('id');
-
-            if ($searching) {
-                $occurrences = $query->get()->flatMap(
-                    fn (Transaction $transaction): Collection => $transaction->projectOccurrencesForRange($start ?? $transaction->date, $through),
-                )->sortBy([['date', 'desc'], ['id', 'desc']])->values();
-                $page = $this->getPage();
-                $transactions = new LengthAwarePaginator(
-                    $occurrences->forPage($page, 20)->values(),
-                    $occurrences->count(),
-                    20,
-                    $page,
-                    ['path' => LengthAwarePaginator::resolveCurrentPath()],
-                );
-            } else {
-                $transactions = $query->paginate(20);
-            }
+            $transactions = TransactionSearch::paginate(
+                $userId, $search, $monthSearch ? $this->selectedPeriod()->startOfMonth() : null,
+                $effectiveCategoryFilter, $this->filterImportId, $this->filterType, $this->getPage(),
+            );
         } else {
             $transactions = TransactionReport::projectedForMonth($userId, $this->periodMonth, $this->periodYear, $effectiveCategoryFilter)
                 ->when($this->filterImportId, fn ($items) => $items->where('source_import_id', $this->filterImportId))
@@ -261,7 +200,7 @@ class TransactionManager extends Component
             'monthSearch' => $monthSearch,
             'showingRecorded' => $showingRecorded,
             'showingAllDates' => $searching || $showingRecorded,
-            'formCategories' => $formCategories,
+            'formCategories' => $filterCategories->where('type', $this->type)->values(),
             'filterCategories' => $filterCategories,
             'filterSubCategories' => $filterSubCategories,
             'periodLabel' => $this->selectedPeriod()->label(),
@@ -703,31 +642,9 @@ class TransactionManager extends Component
         }
     }
 
-    /** @param Builder<Transaction> $builder
-     *  @return Builder<Transaction>
-     */
-    private function applyTypeFilter(Builder $builder): Builder
-    {
-        return $builder->where('type', $this->filterType);
-    }
-
     private function matchesTypeFilter(Transaction $transaction): bool
     {
         return $transaction->type === $this->filterType;
-    }
-
-    private function searchAmount(string $search): ?string
-    {
-        if (!preg_match('/^[+−-]?\s*£?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/u', $search)) {
-            return null;
-        }
-
-        $normalized = preg_replace('/[,+−£\s-]/u', '', $search);
-        if (!$normalized || strlen(explode('.', $normalized)[0]) > 10) {
-            return null;
-        }
-
-        return Money::fromPennies(Money::normalize($normalized));
     }
 
     /**

@@ -40,6 +40,7 @@ final class ImportedTransactionTest extends TestCase
             'hash',
             'original_hash',
             'is_duplicate',
+            'provisional_duplicate',
             'is_committed',
         ];
 
@@ -56,12 +57,14 @@ final class ImportedTransactionTest extends TestCase
             'date' => '2026-01-04',
             'amount' => 123.45,
             'is_duplicate' => true,
+            'provisional_duplicate' => true,
             'is_committed' => false,
         ]);
 
         $this->assertInstanceOf(Carbon::class, $transaction->date);
         $this->assertSame('123.45', $transaction->amount);
         $this->assertTrue($transaction->is_duplicate);
+        $this->assertTrue($transaction->refresh()->provisional_duplicate);
         $this->assertFalse($transaction->is_committed);
     }
 
@@ -153,7 +156,13 @@ final class ImportedTransactionTest extends TestCase
         ImportedTransaction::factory()->for($import, 'bankStatementImport')->create(['is_duplicate' => false, 'is_committed' => true]);
         ImportedTransaction::factory()->for($import, 'bankStatementImport')->create(['is_duplicate' => false, 'is_committed' => false]);
 
+        $query = ImportedTransaction::query()->where('import_id', $import->id);
+        $model = $query->getModel();
+        $this->assertSame(2, $model->scopeNotDuplicate(clone $query)->count());
+        $this->assertSame(2, $model->scopeNotCommitted(clone $query)->count());
+        $this->assertSame($query, $model->scopeCommittable($query));
         $committableTransactions = ImportedTransaction::committable()->get();
+        $this->assertSame($committableTransactions->modelKeys(), $query->pluck('id')->all());
 
         $this->assertCount(1, $committableTransactions);
         $committable = $committableTransactions->first();

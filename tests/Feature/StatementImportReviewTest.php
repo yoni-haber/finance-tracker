@@ -143,7 +143,9 @@ final class StatementImportReviewTest extends TestCase
             ->call('updateTransaction')
             ->assertHasNoErrors()
             ->assertSet('selectedTransactionIds', fn (array $ids): bool => $ids === [$remainingRow->id]);
-        $this->assertDatabaseHas('imported_transactions', ['id' => $row->id, 'is_duplicate' => true]);
+        $this->assertDatabaseHas('imported_transactions', [
+            'id' => $row->id, 'is_duplicate' => true, 'provisional_duplicate' => true,
+        ]);
     }
 
     public function test_category_can_be_cleared_from_both_review_controls(): void
@@ -637,6 +639,7 @@ final class StatementImportReviewTest extends TestCase
             ->call('commitImport')
             ->assertRedirect(route('statements.import'));
 
+        $this->assertSame('Transactions imported successfully.', session('status'));
         // Check import status
         $import->refresh();
         $this->assertEquals(BankStatementConfig::STATUS_COMMITTED, $import->status);

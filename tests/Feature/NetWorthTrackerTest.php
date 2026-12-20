@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 final class NetWorthTrackerTest extends TestCase
@@ -24,6 +25,31 @@ final class NetWorthTrackerTest extends TestCase
         yield 'zero' => ['500.00', '500.00', '0.00', 'text-finance-positive'];
 
         yield 'negative' => ['100.00', '200.00', '-100.00', 'text-finance-negative'];
+    }
+
+    #[TestWith(['Asset'])]
+    #[TestWith(['Liability'])]
+    public function test_invalid_inline_amount_stays_editable_and_can_be_corrected(string $kind): void
+    {
+        $property = strtolower($kind) . 'Lines';
+        $test = Livewire::actingAs(User::factory()->create())->test(NetWorthTracker::class)
+            ->set($property, [['category' => 'Account', 'amount' => '10.00'], ['category' => 'Savings', 'amount' => '5.01']])
+            ->call("edit{$kind}Line", 0);
+
+        foreach (['', '-1', '1.001', '10000000000000', 'unknown'] as $invalid) {
+            $test->set("{$property}.0.amount", $invalid)->call("save{$kind}Line", 0)
+                ->assertHasErrors("{$property}.0.amount")->assertSet("editing{$kind}Index", 0);
+            $this->assertSame('5.01', $test->get(strtolower($kind) . 'TotalFormatted'));
+        }
+
+        $test->set("{$property}.0.amount", '')
+            ->call("edit{$kind}Line", 1)->assertHasErrors("{$property}.0.amount")->assertSet("editing{$kind}Index", 0)
+            ->call("remove{$kind}Line", 1)->assertHasErrors("{$property}.0.amount")->assertCount($property, 2);
+        $test->set("{$property}.0.amount", '1.2')->call("save{$kind}Line", 0)
+            ->assertHasNoErrors()->assertSet("editing{$kind}Index", null)
+            ->assertSet("{$property}.0.amount", '1.20')
+            ->call("edit{$kind}Line", 1)->set("{$property}.1.amount", '')
+            ->call("remove{$kind}Line", 1)->assertCount($property, 1)->assertSet("editing{$kind}Index", null);
     }
 
     #[DataProvider('summaryColours')]
