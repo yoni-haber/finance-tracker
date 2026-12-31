@@ -299,7 +299,7 @@ final class BankStatementImportProcessorTest extends TestCase
 
     public function test_fails_when_file_missing(): void
     {
-        Log::spy();
+        $log = Log::spy();
 
         $user = User::factory()->create();
         $profile = BankProfile::factory()->create();
@@ -317,7 +317,7 @@ final class BankStatementImportProcessorTest extends TestCase
 
         // Assert that the error was logged with the exact "not found - <path>" message,
         // so reordering or dropping the path operand is caught.
-        Log::shouldHaveReceived('error')
+        $log->shouldHaveReceived('error')
             ->once()
             ->with('Bank statement parsing failed', Mockery::on(fn ($context): bool => $context['import_id'] === $import->id
                 && $context['error'] === sprintf('CSV file not found - statements/%d.csv', $import->id)));
@@ -375,7 +375,7 @@ final class BankStatementImportProcessorTest extends TestCase
 
         // The stream disappears as soon as the write handle closes.
         define('STATEMENT_TEMP_PATH', 'php://temp');
-        Log::spy();
+        $log = Log::spy();
         $import = BankStatementImport::factory()->create();
         Storage::fake(BankStatementConfig::statementsDisk())
             ->put(sprintf('statements/%d.csv', $import->id), "Date,Description,Amount\n01/01/2026,Test,100.00");
@@ -383,7 +383,7 @@ final class BankStatementImportProcessorTest extends TestCase
         $this->assertFalse(new BankStatementImportProcessor($import)->process());
         $this->assertSame(BankStatementConfig::STATUS_FAILED, $import->refresh()->status);
         $this->assertCount(0, $import->importedTransactions);
-        Log::shouldHaveReceived('error')->once()->with('Bank statement parsing failed', [
+        $log->shouldHaveReceived('error')->once()->with('Bank statement parsing failed', [
             'import_id' => $import->id,
             'error' => 'CSV file not found - CSV file not found: php://temp',
         ]);
@@ -497,7 +497,7 @@ final class BankStatementImportProcessorTest extends TestCase
 
     public function test_fails_when_bank_profile_missing(): void
     {
-        Log::spy();
+        $log = Log::spy();
 
         $user = User::factory()->create();
         $import = BankStatementImport::factory()->for($user)->create([
@@ -517,7 +517,7 @@ final class BankStatementImportProcessorTest extends TestCase
         $this->assertEquals(BankStatementConfig::STATUS_FAILED, $fresh->status);
         $this->assertCount(0, $import->importedTransactions);
 
-        Log::shouldHaveReceived('error')
+        $log->shouldHaveReceived('error')
             ->once()
             ->with('Bank statement parsing failed', [
                 'import_id' => $import->id,
@@ -681,7 +681,7 @@ final class BankStatementImportProcessorTest extends TestCase
 
     public function test_parse_rows_logs_warning_and_skips_row_when_parser_throws(): void
     {
-        Log::spy();
+        $log = Log::spy();
 
         $user = User::factory()->create();
         $profile = BankProfile::factory()->create([
@@ -717,7 +717,7 @@ final class BankStatementImportProcessorTest extends TestCase
         $result = $reflectionMethod->invoke($bankStatementImportProcessor, [['01/01/2026', 'Test', '100.50']], $transactionRowParser);
 
         $this->assertCount(0, $result);
-        Log::shouldHaveReceived('warning')
+        $log->shouldHaveReceived('warning')
             ->once()
             ->with('Failed to parse CSV row', Mockery::on(fn ($ctx): bool => $ctx['import_id'] === $import->id
                 && $ctx === ['import_id' => $import->id, 'row_number' => 0, 'reason' => 'Unreadable row']));

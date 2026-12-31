@@ -141,14 +141,14 @@ class Category extends Model
     /** @return BelongsTo<Category, $this> */
     public function parent(): BelongsTo
     {
-        return $this->belongsTo(Category::class, 'parent_id');
+        return $this->belongsTo(self::class, 'parent_id');
     }
 
     /** Direct subcategories (one level only). */
     /** @return HasMany<Category, $this> */
     public function children(): HasMany
     {
-        return $this->hasMany(Category::class, 'parent_id')->orderBy('name');
+        return $this->hasMany(self::class, 'parent_id')->orderBy('name');
     }
 
     /** @return HasMany<Transaction, $this> */

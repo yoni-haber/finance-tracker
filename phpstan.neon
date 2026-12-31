@@ -14,5 +14,3 @@ parameters:
           path: tests/Feature/DashboardTest.php
         - message: '#Unable to resolve the template type TValue in call to function collect#'
           path: tests/Feature/DashboardTest.php
-        - message: '#Call to an undefined static method Illuminate\\Support\\Facades\\Log::shouldHaveReceived\(\)#'
-          path: tests/Unit/Support/*
