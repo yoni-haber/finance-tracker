@@ -254,7 +254,7 @@ final class StatementImportCommitterTest extends TestCase
         $profile = BankProfile::factory()->create();
         $import = BankStatementImport::factory()->for($user)->for($profile, 'bankProfile')->create(['status' => BankStatementConfig::STATUS_PARSED]);
 
-        Log::spy();
+        $log = Log::spy();
         // A missing category forces a foreign key violation during insertion.
         ImportedTransaction::factory()->for($import)->create([
             'amount' => 100.00,
@@ -266,7 +266,7 @@ final class StatementImportCommitterTest extends TestCase
         $result = $statementImportCommitter->commit();
 
         $this->assertFalse($result);
-        Log::shouldHaveReceived('error')->once()->with('Failed to commit statement import', [
+        $log->shouldHaveReceived('error')->once()->with('Failed to commit statement import', [
             'import_id' => $import->id,
             'error' => QueryException::class,
         ]);
@@ -338,7 +338,7 @@ final class StatementImportCommitterTest extends TestCase
 
     public function test_commit_succeeds_even_when_csv_delete_throws(): void
     {
-        Log::spy();
+        $log = Log::spy();
         Sleep::fake();
 
         // Make Storage::disk() return the facade mock itself, then stub the
@@ -358,7 +358,7 @@ final class StatementImportCommitterTest extends TestCase
 
         $this->assertTrue($result);
         Sleep::assertSequence([Sleep::for(100)->milliseconds(), Sleep::for(100)->milliseconds()]);
-        Log::shouldHaveReceived('warning')->once()->with('Failed to delete CSV file after import', [
+        $log->shouldHaveReceived('warning')->once()->with('Failed to delete CSV file after import', [
             'import_id' => $import->id,
             'error' => 'Disk error',
         ]);
