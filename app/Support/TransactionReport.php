@@ -8,6 +8,7 @@ use App\Models\Transaction;
 use Carbon\Carbon;
 use DateTimeInterface;
 use Illuminate\Support\Collection;
+use LengthException;
 
 class TransactionReport
 {
@@ -42,13 +43,15 @@ class TransactionReport
         DateTimeInterface $rangeStart,
         DateTimeInterface $rangeEnd,
         int|array|null $categoryId = null,
+        ?int $limit = null,
     ): Collection {
         $start = Carbon::instance($rangeStart)->copy()->startOfDay();
         $end = Carbon::instance($rangeEnd)->copy()->endOfDay();
 
         $transactions = Transaction::forUser($userId)
             ->forCategory($categoryId)
-            ->with(['category.parent', 'occurrenceExceptions'])
+            ->with(['category.parent', 'occurrenceExceptions' => static fn ($query) => $query
+                ->whereBetween('date', [$start->toDateString(), $end->toDateString()])])
             ->where(function ($query) use ($start, $end): void {
                 $query->where(function ($recurring) use ($start, $end): void {
                     $recurring->where('is_recurring', true)
@@ -63,12 +66,26 @@ class TransactionReport
                         ->where('date', '>=', $start->toDateString())
                         ->where('date', '<', $end->copy()->addDay()->toDateString());
                 });
-            })
-            ->get();
+            });
+        if ($limit !== null) {
+            $transactions->limit($limit + 1);
+        }
 
-        return $transactions->flatMap(
-            fn (Transaction $transaction): Collection => $transaction->projectOccurrencesForRange($start, $end),
-        );
+        $candidates = $transactions->get();
+        if ($limit !== null && $candidates->count() > $limit) {
+            throw new LengthException();
+        }
+        $rows = [];
+        foreach ($candidates as $transaction) {
+            foreach ($transaction->projectOccurrencesForRange($start, $end) as $occurrence) {
+                if ($limit !== null && count($rows) >= $limit) {
+                    throw new LengthException();
+                }
+                $rows[] = $occurrence;
+            }
+        }
+
+        return collect($rows);
     }
 
     /**

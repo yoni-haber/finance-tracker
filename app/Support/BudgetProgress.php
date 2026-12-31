@@ -7,6 +7,7 @@ namespace App\Support;
 use App\Models\Budget;
 use App\Models\Category;
 use App\Models\Transaction;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 class BudgetProgress
@@ -16,11 +17,11 @@ class BudgetProgress
      * @param Collection<int, Transaction> $transactions Projected occurrences for the selected month.
      * @return Collection<int, array{category: string, category_id: int, budget: string, actual: string, remaining: string, over: string, overspent: bool, percent: int|null, barPercent: int, status: string, isInvestment: bool, goalMet: bool, projected: string, projectedBalancePennies: int, projectedOverspent: bool}>
      */
-    public static function forPeriod(Collection $budgets, Collection $transactions, int $month, int $year): Collection
+    public static function forPeriod(Collection $budgets, Collection $transactions, int $month, int $year, ?CarbonImmutable $actualThrough = null): Collection
     {
         $periodEnd = SelectedPeriod::clamp($month, $year)->startOfMonth()->endOfMonth();
 
-        $today = today()->endOfDay();
+        $today = ($actualThrough ?? today())->endOfDay();
         $actual = [];
         $projected = [];
         foreach ($transactions as $expense) {

@@ -86,8 +86,13 @@ final class ReportComparison
 
         $totals = MonthlyFlow::totals($rows);
         // Tenths of a percentage point so the displayed rates reconcile.
-        $totals['rate'] = $totals['income'] > 0 ? (int) round($totals['savings'] * 1000 / $totals['income']) : null;
+        $totals['rate'] = self::savingsRate($totals['savings'], $totals['income']);
 
         return $totals;
+    }
+
+    public static function savingsRate(int $savings, int $income): ?int
+    {
+        return $income > 0 ? (int) round($savings * 1000 / $income) : null;
     }
 }
