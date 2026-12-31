@@ -67,25 +67,31 @@ class TransactionReport
                         ->where('date', '<', $end->copy()->addDay()->toDateString());
                 });
             });
+
         if ($limit !== null) {
-            $transactions->limit($limit + 1);
-        }
-
-        $candidates = $transactions->get();
-        if ($limit !== null && $candidates->count() > $limit) {
-            throw new LengthException();
-        }
-        $rows = [];
-        foreach ($candidates as $transaction) {
-            foreach ($transaction->projectOccurrencesForRange($start, $end) as $occurrence) {
-                if ($limit !== null && count($rows) >= $limit) {
-                    throw new LengthException();
-                }
-                $rows[] = $occurrence;
+            $candidates = $transactions->limit($limit + 1)->get();
+            if ($candidates->count() > $limit) {
+                throw new LengthException();
             }
+
+            $rows = [];
+            foreach ($candidates as $transaction) {
+                foreach ($transaction->projectOccurrencesForRange($start, $end) as $occurrence) {
+                    if (count($rows) >= $limit) {
+                        throw new LengthException();
+                    }
+                    $rows[] = $occurrence;
+                }
+            }
+
+            return collect($rows);
         }
 
-        return collect($rows);
+        $transactions = $transactions->get();
+
+        return $transactions->flatMap(
+            fn (Transaction $transaction): Collection => $transaction->projectOccurrencesForRange($start, $end),
+        );
     }
 
     /**

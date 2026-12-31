@@ -64,7 +64,7 @@ final readonly class Snapshots
     /** @param array<string, mixed> $line */
     private static function lineKey(array $line): string
     {
-        return $line['type'] . '/' . $line['label'];
+        return sprintf('%s/%s', $line['type'], $line['label']);
     }
 
     /**

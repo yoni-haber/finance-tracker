@@ -48,7 +48,7 @@ final class FinanceBearer
 
         $key = 'finance-mcp:' . $user->id;
         if (RateLimiter::tooManyAttempts($key, 30)) {
-            return response('', 429, ['Retry-After' => (string) RateLimiter::availableIn($key)]);
+            return response('', 429, ['Retry-After' => RateLimiter::availableIn($key)]);
         }
         RateLimiter::hit($key);
 

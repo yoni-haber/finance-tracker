@@ -13,12 +13,18 @@ use App\Support\PlannedPayments;
 use App\Support\TransactionReport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Passport\Bridge\Client as OAuthClient;
 use Laravel\Passport\Client;
 use Laravel\Passport\ClientRepository;
+use Lcobucci\JWT\Encoding\ChainedFormatter;
+use Lcobucci\JWT\Encoding\JoseEncoder;
+use Lcobucci\JWT\Signer\Key\InMemory;
+use Lcobucci\JWT\Signer\Rsa\Sha256;
+use Lcobucci\JWT\Token\Builder;
 use League\OAuth2\Server\CryptKey;
 use LengthException;
 use LogicException;
@@ -45,19 +51,21 @@ final class FinanceMcpTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $key = openssl_pkey_new(['private_key_bits' => 2048]);
-        $this->assertNotFalse($key);
-        openssl_pkey_export($key, $private);
+        static $keys = null;
+        if ($keys === null) {
+            $key = openssl_pkey_new(['private_key_bits' => 2048]);
+            $this->assertNotFalse($key);
+            openssl_pkey_export($key, $private);
+            $details = openssl_pkey_get_details($key);
+            $this->assertNotFalse($details);
+            $keys = ['passport.private_key' => $private, 'passport.public_key' => $details['key']];
+        }
         $this->owner = User::factory()->create();
         $this->client = app(ClientRepository::class)->createAuthorizationCodeGrantClient('ChatGPT', [self::CALLBACK]);
         $this->verifier = bin2hex(random_bytes(32));
-        $details = openssl_pkey_get_details($key);
-        $this->assertNotFalse($details);
-        config([
+        config($keys + [
             'app.url' => self::HOST,
             'finance-mcp.client_id' => $this->client->id,
-            'passport.private_key' => $private,
-            'passport.public_key' => $details['key'],
         ]);
     }
 
@@ -108,7 +116,7 @@ final class FinanceMcpTest extends TestCase
 
     private function connect(): string
     {
-        $response = $this->exchange(['code' => $this->code()])->assertOk();
+        $response = $this->exchange(['code' => $this->code()])->assertOk()->assertJsonPath('resource', self::HOST . '/mcp');
         $this->access = $response->json('access_token');
 
         return $response->json('refresh_token');
@@ -160,13 +168,136 @@ final class FinanceMcpTest extends TestCase
             $this->assertTrue($tool['annotations']['readOnlyHint']);
             $this->assertFalse($tool['annotations']['destructiveHint']);
             $this->assertFalse($tool['inputSchema']['additionalProperties']);
-            $this->assertSame(['finance:read'], $tool['securitySchemes'][0]['scopes']);
+            $this->assertSame([['type' => 'oauth2', 'scopes' => ['finance:read']]], $tool['securitySchemes']);
+            $this->assertSame($tool['securitySchemes'], $tool['_meta']['securitySchemes']);
         }
         $this->rpc('tools/call', ['name' => 'delete_transaction'])->assertBadRequest()->assertJsonPath('error.code', -32602);
         $this->rpc('tools/list', [], ['Origin' => 'https://other.test'])->assertForbidden();
         $this->get(self::HOST . '/mcp')->assertMethodNotAllowed();
         $this->postJson(self::HOST . '/oauth/register')->assertNotFound();
         $this->assertNull($this->report('financial_overview')['snapshot']);
+    }
+
+    public function test_discovery_advertises_the_validated_filters_and_bounds(): void
+    {
+        $this->connect();
+        $schemas = array_column($this->rpc('tools/list')->assertOk()->json('result.tools'), 'inputSchema', 'name');
+        $search = $schemas['transaction_search'];
+        $this->assertSame(['start', 'end'], $search['required']);
+        $fields = $search['properties'];
+        $this->assertSame(['start', 'end', 'category', 'merchant', 'min_pence', 'max_pence', 'direction', 'page'], array_keys($fields));
+        foreach (['start', 'end'] as $date) {
+            $this->assertSame('date', $fields[$date]['format']);
+        }
+        $this->assertSame(['income', 'expense'], $fields['direction']['enum']);
+        $this->assertSame(['month', 'category'], $schemas['cash_flow']['properties']['group_by']['enum']);
+        $this->assertSame([1, 60], [$fields['category']['minLength'], $fields['category']['maxLength']]);
+        $this->assertSame([2, 50], [$fields['merchant']['minLength'], $fields['merchant']['maxLength']]);
+        foreach (['min_pence', 'max_pence'] as $bound) {
+            $this->assertSame(['integer', 0, 999999999999], [$fields[$bound]['type'], $fields[$bound]['minimum'], $fields[$bound]['maximum']]);
+        }
+        $days = $schemas['upcoming_payments']['properties']['days'];
+        $page = $fields['page'];
+        $this->assertSame([1, 90, 30], [$days['minimum'], $days['maximum'], $days['default']]);
+        $this->assertSame([1, 500, 1], [$page['minimum'], $page['maximum'], $page['default']]);
+    }
+
+    public function test_token_exchange_rejects_ambiguous_clients_query_parameters_and_json(): void
+    {
+        $url = self::HOST . '/oauth/token';
+        $params = ['grant_type' => 'authorization_code', 'resource' => self::HOST . '/mcp',
+            'client_id' => $this->client->id, 'client_secret' => $this->client->plainSecret,
+            'code' => $this->code(), 'code_verifier' => $this->verifier, 'redirect_uri' => self::CALLBACK];
+        $form = ['Content-Type' => self::FORM];
+        $error = ['error' => 'invalid_request'];
+        $this->postJson($url, $params)->assertBadRequest()->assertExactJson($error);
+        $this->post($url . '?extra=1', $params, $form)->assertBadRequest()->assertExactJson($error);
+        foreach ([['other', $this->client->id], [$this->client->id, 'other']] as [$basic, $body]) {
+            $this->post($url, ['client_id' => $body] + $params, $form + [
+                'Authorization' => 'Basic ' . base64_encode($basic . ':' . $this->client->plainSecret),
+            ])->assertBadRequest()->assertExactJson($error);
+        }
+        $this->assertDatabaseCount('oauth_access_tokens', 0);
+    }
+
+    public function test_consent_requires_scalar_state_and_an_exact_pkce_challenge(): void
+    {
+        $this->actingAs($this->owner);
+        $params = $this->params();
+        $challenge = $params['code_challenge'];
+        foreach ([['code_challenge' => null], ['code_challenge' => [$challenge]],
+            ['code_challenge' => '!' . $challenge], ['code_challenge' => $challenge . '!'],
+            ['state' => ['roundtrip']]] as $override) {
+            $this->get(self::HOST . '/oauth/authorize?' . http_build_query($override + $params))
+                ->assertBadRequest()->assertExactJson(['error' => 'invalid_request']);
+        }
+    }
+
+    public function test_grant_operations_require_an_active_confidential_client(): void
+    {
+        $public = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Public', [self::CALLBACK], false);
+        $this->client->forceFill(['revoked' => true])->save();
+        foreach ([$public->id, $this->client->id] as $id) {
+            config(['finance-mcp.client_id' => $id]);
+            $this->actingAs($this->owner)->post(self::HOST . '/settings/revoke-finance')->assertForbidden();
+        }
+    }
+
+    public function test_bearer_checks_client_issuer_resource_and_scopes_independently(): void
+    {
+        $this->connect();
+        config(['finance-mcp.client_id' => 'different']);
+        $this->rpc('ping')->assertUnauthorized();
+        config(['finance-mcp.client_id' => $this->client->id]);
+        $clientId = $this->client->id;
+        if ($clientId === '') {
+            $this->fail('Passport must assign a client ID for the token audience.');
+        }
+        $id = DB::table('oauth_access_tokens')->soleValue('id');
+        $resource = self::HOST . '/mcp';
+        $read = ['finance:read'];
+        foreach ([
+            [self::HOST, $resource, $read, 200],
+            ['https://other.test', $resource, $read, 401],
+            [self::HOST, self::HOST . '/other', $read, 401],
+            [self::HOST, $resource, ['offline_access'], 401],
+            [self::HOST, $resource, ['finance:read', 'write'], 401],
+        ] as [$issuer, $audience, $scopes, $status]) {
+            $this->access = Builder::new(new JoseEncoder(), ChainedFormatter::default())
+                ->issuedBy($issuer)->permittedFor($clientId, $audience)
+                ->identifiedBy($id)->relatedTo((string) $this->owner->id)
+                ->issuedAt(now()->toImmutable())->expiresAt(now()->addMinute()->toImmutable())
+                ->withClaim('scopes', $scopes)
+                ->getToken(new Sha256(), InMemory::plainText(config('passport.private_key')))->toString();
+            $this->rpc('ping')->assertStatus($status);
+        }
+    }
+
+    public function test_authenticated_json_transport_has_an_inclusive_byte_limit_and_no_query_string(): void
+    {
+        $this->connect();
+        $url = self::HOST . '/mcp';
+        $ping = ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping'];
+        $headers = ['Authorization' => 'Bearer ' . $this->access];
+        $this->postJson($url . '?extra=1', $ping, $headers)->assertBadRequest();
+        $this->post($url, $ping, $headers)->assertBadRequest();
+        $body = str_pad(json_encode($ping, JSON_THROW_ON_ERROR), 32768);
+        $server = ['CONTENT_TYPE' => 'application/json', 'HTTP_AUTHORIZATION' => $headers['Authorization']];
+        $this->call('POST', $url, [], [], [], $server, $body)->assertOk()->assertHeader('Referrer-Policy', 'no-referrer');
+        $this->call('POST', $url, [], [], [], $server, $body . ' ')->assertStatus(413);
+    }
+
+    public function test_search_requires_both_dates_and_distinguishes_invalid_periods_from_invalid_filters(): void
+    {
+        $this->connect();
+        $args = ['start' => '2000-01-01', 'end' => '2000-01-01'];
+        foreach ([['min_pence' => 1], ['max_pence' => 0], []] as $filters) {
+            $this->assertSame(0, $this->report('transaction_search', $args + $filters)['matches']);
+        }
+        $this->rpc('tools/call', ['name' => 'transaction_search', 'arguments' => ['end' => '2000-01-01']])
+            ->assertJsonPath('result.content.0.text', 'Invalid arguments. Use only the documented filters, formats and limits.');
+        $this->rpc('tools/call', ['name' => 'transaction_search', 'arguments' => ['start' => '1999-12-31'] + $args])
+            ->assertJsonPath('result.content.0.text', 'Use valid dates from 2000 through today, in order, at most 366 days inclusive.');
     }
 
     public function test_rejects_invalid_client_pkce_resource_and_scopes_and_honours_denial(): void
@@ -224,6 +355,7 @@ final class FinanceMcpTest extends TestCase
     public function test_bounded_strict_arguments_and_user_throttling(): void
     {
         $this->connect();
+        $this->freezeTime();
         $range = ['start' => '2024-01-01', 'end' => '2024-12-31'];
         foreach ([
             ['start' => '2023-12-31'], ['end' => '2024-02-30'], ['end' => '2023-01-01'],
@@ -237,10 +369,13 @@ final class FinanceMcpTest extends TestCase
         $this->assertCount(12, $flow['months']);
         $this->assertNull($flow['totals']);
         $this->assertNull($flow['months'][1]['totals']);
+        $this->assertFalse($flow['months'][0]['partial']);
         for ($i = 12; $i < 30; $i++) {
             $this->rpc('ping')->assertOk();
         }
-        $this->rpc('ping')->assertTooManyRequests();
+        $this->assertSame(30, RateLimiter::attempts('finance-mcp:' . $this->owner->id));
+        $response = $this->rpc('ping')->assertTooManyRequests();
+        $this->assertSame(['60'], $response->headers->all('retry-after'));
     }
 
     private function entry(string $date, string $amount, ?Category $category = null, string $description = 'Purchase'): Transaction
@@ -292,6 +427,7 @@ final class FinanceMcpTest extends TestCase
         $budget = $this->report('budget_performance')['budgets'];
         $this->assertSame(1900, $budget[0]['over']);
         $this->assertSame(15797, $budget[0]['projected']);
+        $this->assertSame('investment_goal', $budget[1]['kind']);
         $this->assertSame('goal-met', $budget[1]['status']);
         $this->assertSame(0, $budget[1]['over']);
         $upcoming = $this->report('upcoming_payments', ['days' => 8]);
@@ -448,7 +584,7 @@ final class FinanceMcpTest extends TestCase
     {
         $this->entry('2025-01-01', '1.00')->update(['is_recurring' => true, 'frequency' => 'weekly']);
         $this->expectException(LengthException::class);
-        TransactionReport::projectedForRange($this->owner->id, now()->parse('2025-01-01'), now()->parse('2025-01-31'), limit: 2);
+        TransactionReport::projectedForRange($this->owner->id, now()->parse('2025-01-01'), now()->parse('2025-01-15'), limit: 2);
     }
 
     public function test_plans_are_bounded_before_expansion(): void
@@ -463,6 +599,7 @@ final class FinanceMcpTest extends TestCase
         $tool = new FinanceTool('unregistered', 'Private test');
         $this->assertInstanceOf(Response::class, $denied = $tool->handle(new Request()));
         $this->assertTrue($denied->isError());
+        $this->assertSame('Authorisation required.', (string) $denied->content());
         $this->connect();
         $this->rpc('ping')->assertOk();
         $this->assertInstanceOf(Response::class, $error = $tool->handle(new Request()));

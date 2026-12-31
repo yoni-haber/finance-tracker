@@ -38,7 +38,7 @@ final class FinanceOAuth
                 || $request->query('redirect_uri') !== 'https://chatgpt.com/connector_platform_oauth_redirect'
                 || $request->query('code_challenge_method') !== 'S256'
                 || !is_string($request->query('code_challenge'))
-                || !preg_match('/^[A-Za-z0-9_-]{43}$/D', $request->query('code_challenge'))
+                || !preg_match('/\A[A-Za-z0-9_-]{43}\z/', $request->query('code_challenge'))
                 || !is_string($request->query('state')) || !$request->filled('state')
                 || !in_array($request->query('scope'), ['finance:read', 'finance:read offline_access', 'offline_access finance:read'], true)) {
                 return response()->json(['error' => 'invalid_request'], 400);

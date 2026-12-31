@@ -91,7 +91,7 @@ final class FinanceTool extends Tool
         ];
         if (array_diff(array_keys($args), $this->fields)
             || Validator::make($args, array_intersect_key($rules, array_flip($this->fields)))->fails()
-            || ($args['min_pence'] ?? 0) > ($args['max_pence'] ?? PHP_INT_MAX)) {
+            || (isset($args['min_pence'], $args['max_pence']) && $args['min_pence'] > $args['max_pence'])) {
             return Response::error('Invalid arguments. Use only the documented filters, formats and limits.');
         }
 

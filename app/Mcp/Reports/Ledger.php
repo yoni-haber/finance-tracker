@@ -88,7 +88,8 @@ final class Ledger
 
             return (!isset($args['direction']) || $args['direction'] === $row->type)
                 && (!isset($args['merchant']) || mb_stripos((string) $row->description, $args['merchant']) !== false)
-                && $amount >= ($args['min_pence'] ?? 0) && $amount <= ($args['max_pence'] ?? PHP_INT_MAX);
+                && (!isset($args['min_pence']) || $amount >= $args['min_pence'])
+                && (!isset($args['max_pence']) || $amount <= $args['max_pence']);
         })->sortBy([['date', 'desc'], ['id', 'desc']]);
 
         $page = $args['page'] ?? 1;
