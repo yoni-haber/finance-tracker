@@ -326,6 +326,10 @@
                     </div>
                 </div>
 
+                <flux:checkbox wire:model="ledgerConfirmed"
+                               label="I’ve recorded all transactions up to and including the snapshot date."
+                               description="Optional. Financial reviews use this date to flag gaps in your ledger." />
+
                 @error('save')
                     <div class="text-sm text-finance-negative" data-action-error role="alert">
                         <p>{{ $message }}</p>

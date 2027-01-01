@@ -523,6 +523,20 @@ it('keeps the current appearance during both page swaps and history restores', f
         ->assertNoJavaScriptErrors();
 });
 
+it('saves an explicit ledger confirmation with a net worth snapshot', function (): void {
+    $user = User::factory()->withoutTwoFactor()->create();
+    loginForBrowserTest($user)->navigate('/net-worth')
+        ->keys('header [aria-keyshortcuts="N"]', 'n')
+        ->type('input[aria-label="New asset name"]', 'Cash')
+        ->type('input[aria-label="New asset amount in pounds"]', '100')
+        ->click('dialog[open] [data-flux-checkbox]')
+        ->click('dialog[open] button[type="submit"]')
+        ->assertSee('Latest snapshot')
+        ->assertNoJavaScriptErrors();
+
+    expect($user->netWorthEntries()->sole()->ledger_confirmed)->toBeTrue();
+});
+
 it('uses N for the current page create action and leaves an open form alone', function (): void {
     $page = loginForBrowserTest(User::factory()->withoutTwoFactor()->create());
     $page->script('window.Flux.appearance = "dark"');

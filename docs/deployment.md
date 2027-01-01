@@ -123,7 +123,8 @@ keys, credentials and connection strings in Cloud.
 | Purpose | Expected configuration |
 |---|---|
 | Runtime | `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` set to the HTTPS origin |
-| Session | `SESSION_DRIVER=cookie`, `SESSION_SECURE_COOKIE=true` |
+| Session | `SESSION_DRIVER=database`, `SESSION_ENCRYPT=true`, `SESSION_SECURE_COOKIE=true` |
+| Private ChatGPT connection | Keep `PASSPORT_PRIVATE_KEY`, `PASSPORT_PUBLIC_KEY` and `FINANCE_MCP_CLIENT_ID` in Cloud for enabled environments only |
 | Cache | `CACHE_STORE=database`, `SCHEDULE_CACHE_DRIVER=database` |
 | Database | `DB_CONNECTION=mysql` with the attached database |
 | Storage | `FILESYSTEM_DISK=s3` and the injected `LARAVEL_CLOUD_DISK_CONFIG` |
@@ -164,6 +165,10 @@ php artisan migrate --force
 ```
 
 Cloud applies migrations before the new release goes live.
+
+For an existing private ChatGPT connection, keep its OAuth credentials and
+[refresh tools after deploying the review update](chatgpt-mcp.md#upgrade-an-existing-private-connection).
+The monthly and weekly tasks run in ChatGPT. No Cloud scheduled job is needed.
 
 ### Startup health check
 

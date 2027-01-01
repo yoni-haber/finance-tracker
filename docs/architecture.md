@@ -61,6 +61,14 @@ New snapshots always insert a row. A date conflict offers a way to open the
 existing snapshot explicitly. Saving includes completed inline rows and rejects
 incomplete rows and empty snapshots.
 
+The optional `net_worth_entries.ledger_confirmed` flag records the owner's
+confirmation that transactions are complete through that snapshot's date.
+Existing snapshots default to false. Changing the date clears the flag and
+copying line items never transfers it. This flag has no effect on balances.
+The [read-only MCP reviews](chatgpt-mcp.md#month-end-routine) use only the
+owner's dated confirmations through the report cutoff. They never infer
+reconciliation from a snapshot value or from a projected recurrence.
+
 Composite indexes support the period-based budget lookup and the line-item type
 lookup used by the paginated net-worth screen.
 

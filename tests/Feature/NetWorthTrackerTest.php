@@ -17,6 +17,26 @@ final class NetWorthTrackerTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_ledger_confirmation_is_optional_and_bound_to_the_saved_snapshot_date(): void
+    {
+        $owner = User::factory()->create();
+        $form = Livewire::actingAs($owner)->test(NetWorthTracker::class)
+            ->assertSee('I’ve recorded all transactions')
+            ->assertSet('ledgerConfirmed', false)
+            ->set('date', '2024-02-29')
+            ->set('assetLines', [['category' => 'Fund', 'amount' => '12.34']])
+            ->set('ledgerConfirmed', true)
+            ->call('save')->assertHasNoErrors()->assertSet('ledgerConfirmed', false);
+        $entry = $owner->netWorthEntries()->sole();
+        $this->assertTrue($entry->ledger_confirmed);
+        $form->set('date', '2024-03-31')->call('copyPreviousSnapshot')
+            ->assertSet('ledgerConfirmed', false)
+            ->call('edit', $entry->id)->assertSet('ledgerConfirmed', true)
+            ->set('date', '2024-03-01')->assertSet('ledgerConfirmed', false)
+            ->call('save')->assertHasNoErrors();
+        $this->assertFalse($entry->refresh()->ledger_confirmed);
+    }
+
     /** @return iterable<string, array{string, string, string, string}> */
     public static function summaryColours(): iterable
     {

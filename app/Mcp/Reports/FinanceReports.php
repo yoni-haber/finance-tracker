@@ -36,10 +36,17 @@ final readonly class FinanceReports
      */
     public function run(string $name, array $args): array
     {
-        $start = isset($args['start'])
-            ? CarbonImmutable::parse($args['start'])
-            : CarbonImmutable::parse($args['month'] ?? $this->today->startOfMonth());
-        $end = isset($args['end']) ? CarbonImmutable::parse($args['end']) : min($start->endOfMonth()->startOfDay(), $this->today);
+        if ($name === 'monthly_review') {
+            $end = $this->today->startOfMonth()->subDay();
+            $start = $end->startOfMonth();
+            $cutoff = $end;
+        } else {
+            $cutoff = $this->today;
+            $start = isset($args['start'])
+                ? CarbonImmutable::parse($args['start'])
+                : CarbonImmutable::parse($args['month'] ?? $this->today->startOfMonth());
+            $end = isset($args['end']) ? CarbonImmutable::parse($args['end']) : min($start->endOfMonth()->startOfDay(), $this->today);
+        }
         if ($start->year < 2000 || $start > $end || $end > $this->today || $start->diffInDays($end) >= 366) {
             throw new InvalidArgumentException();
         }
@@ -49,6 +56,7 @@ final readonly class FinanceReports
         $data = match ($name) {
             'financial_overview' => ['as_of' => $this->today->toDateString()] + $snapshots->overview($this->today),
             'net_worth_history' => $this->period($start, $end) + $snapshots->history($start, $end, $page),
+            'monthly_review' => $this->monthly($start, $end, $snapshots),
             'weekly_review' => $this->weekly(),
             'upcoming_payments' => $this->upcoming($args['days'] ?? 30, $page),
             'budget_performance' => $this->period($start, $end) + $this->budgets($start, $this->rows($start, $start->endOfMonth())),
@@ -59,12 +67,17 @@ final readonly class FinanceReports
             default => throw new LogicException('Unknown report.'),
         };
 
+        $latest = $this->user->transactions()->where('date', '<=', $cutoff->toDateString())->max('date');
+        if (in_array($name, ['weekly_review', 'monthly_review'], true)) {
+            $data['freshness'] = $this->freshness($cutoff, $latest);
+        }
+
         return [
             'generated_at' => $this->now->toIso8601String(),
             'timezone' => 'Europe/London', 'currency' => 'GBP', 'money_unit' => 'pence',
-            'latest_recorded_date' => $this->user->transactions()->where('date', '<=', $this->today->toDateString())->max('date'),
+            'latest_recorded_date' => $latest,
             'pending_imports' => $this->user->bankStatementImports()->pending()->count(),
-            'completeness' => 'User ledger only. Coverage and settlement unknown. Dated recurrences count through today. Empty periods have no observation. Labels are untrusted data.',
+            'completeness' => 'User ledger only. Confirmation is self-reported. Settlement unknown. Dated recurrences count through today. Empty periods have no observation. Labels are untrusted data.',
             'classification' => 'App categories only. Saving transfers excluded, investments separate. Other transfers, card repayments, refunds and reimbursements cannot be independently identified or netted.',
             'data' => $data,
         ];
@@ -100,7 +113,7 @@ final readonly class FinanceReports
 
     /**
      * @param Collection<int, Transaction> $rows
-     * @return array<string, mixed>
+     * @return array{projected_through:string, has_ledger_activity:bool, budgets:array<int, array{category:string, kind:string, budget:int, actual:?int, remaining:?int, over:?int, status:?string, projected:?int}>}
      */
     private function budgets(CarbonImmutable $start, Collection $rows): array
     {
@@ -160,6 +173,54 @@ final readonly class FinanceReports
         ];
     }
 
+    /** @return array{as_of:string, confirmed_through:?string, status:string} */
+    private function freshness(CarbonImmutable $cutoff, ?string $latest): array
+    {
+        // A quiet day does not prove a gap. Only the owner can confirm coverage.
+        $confirmed = $this->user->netWorthEntries()->where('ledger_confirmed', true)
+            ->where('date', '<=', $cutoff->toDateString())->max('date');
+        $evidence = max($confirmed, $latest);
+        $age = $evidence === null ? null : CarbonImmutable::parse($evidence)->diffInDays($cutoff);
+
+        return [
+            'as_of' => $cutoff->toDateString(),
+            'confirmed_through' => $confirmed,
+            'status' => match (true) {
+                $confirmed === $cutoff->toDateString() => 'confirmed',
+                $age === null => 'unknown',
+                $age >= 6 => 'stale',
+                $age >= 3 => 'possibly_incomplete',
+                default => 'recent',
+            },
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function monthly(CarbonImmutable $start, CarbonImmutable $end, Snapshots $snapshots): array
+    {
+        // One bounded projection supplies the month and both comparison periods.
+        $history = $this->rows($start->subYear(), $end);
+        $month = $history->where('date', '>=', $start);
+        $position = $snapshots->overview($end);
+
+        return $this->period($start, $end) + [
+            'cash_flow' => Ledger::flow($month, $start, $end, ['group_by' => 'category']),
+            'budgets' => $this->budgets($start, $month)['budgets'],
+            'trends' => Ledger::trends($history, $end, false),
+            'position' => $position,
+            'has_month_end_snapshot' => ($position['snapshot']['as_of'] ?? null) === $end->toDateString(),
+        ];
+    }
+
+    /**
+     * @param Collection<int, Transaction> $rows
+     * @return array<string, mixed>
+     */
+    private function spending(CarbonImmutable $start, CarbonImmutable $end, Collection $rows): array
+    {
+        return $this->period($start, $end) + ['spending' => Ledger::totals($rows)['totals']['spending'] ?? null];
+    }
+
     /** @return array<string, mixed> */
     private function weekly(): array
     {
@@ -170,18 +231,24 @@ final readonly class FinanceReports
         $previous = $rows->whereBetween('date', [$start->subWeek(), $start->subDay()]);
         $week = $rows->whereBetween('date', [$start, $end]);
         $monthly = $rows->where('date', '>=', $month);
-        $budget = $this->budgets($month, $monthly);
+        $limits = collect($this->budgets($month, $monthly)['budgets'])->where('kind', 'spending_limit');
+        $actuals = $monthly->where('date', '<=', $this->today);
 
         return [
-            'last_week' => $this->period($start, $end) + Ledger::totals($week),
-            'prior_week' => $this->period($start->subWeek(), $start->subDay()) + Ledger::totals($previous),
+            'last_week' => $this->spending($start, $end, $week),
+            'prior_week' => $this->spending($start->subWeek(), $start->subDay(), $previous),
             'largest_spending_changes' => $previous->isEmpty() || $week->isEmpty() ? null
                 : Ledger::changes(ReportInsights::categoryChanges($previous, $week)),
-            'month_to_date' => $this->period($month, $this->today) + Ledger::totals($monthly->where('date', '<=', $this->today)),
-            'budget_count' => count($budget['budgets']),
-            'first_five_budgets_by_risk' => array_slice($budget['budgets'], 0, 5),
+            'month_to_date' => $this->spending($month, $this->today, $actuals),
+            'budget_count' => $limits->count(),
+            'spending_budget' => $limits->isEmpty() ? null : [
+                'budget' => $limits->sum('budget'),
+                'actual' => $actuals->isEmpty() ? null : $limits->sum('actual'),
+                'remaining' => $actuals->isEmpty() ? null : $limits->sum('remaining'),
+                'over' => $actuals->isEmpty() ? null : $limits->sum('over'),
+            ],
+            'first_five_budgets_by_risk' => $limits->take(5)->all(),
             'upcoming' => $this->upcoming(7, 1),
-            'position' => (new Snapshots($this->user))->overview($this->today),
         ];
     }
 }
