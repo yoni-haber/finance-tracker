@@ -50,8 +50,7 @@ class TransactionReport
 
         $transactions = Transaction::forUser($userId)
             ->forCategory($categoryId)
-            ->with(['category.parent', 'occurrenceExceptions' => static fn ($query) => $query
-                ->whereBetween('date', [$start->toDateString(), $end->toDateString()])])
+            ->with(['category.parent', 'occurrenceExceptions'])
             ->where(function ($query) use ($start, $end): void {
                 $query->where(function ($recurring) use ($start, $end): void {
                     $recurring->where('is_recurring', true)
@@ -69,7 +68,11 @@ class TransactionReport
             });
 
         if ($limit !== null) {
-            $candidates = $transactions->limit($limit + 1)->get();
+            // Bound the exception history as well as the number of schedules.
+            $candidates = $transactions
+                ->with('occurrenceExceptions', static fn ($query) => $query
+                    ->whereBetween('date', [$start->toDateString(), $end->toDateString()]))
+                ->limit($limit + 1)->get();
             if ($candidates->count() > $limit) {
                 throw new LengthException();
             }

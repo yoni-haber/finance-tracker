@@ -94,6 +94,17 @@ final class FinanceMcpReportsTest extends TestCase
         $this->assertNull($data['months'][1]['totals']);
     }
 
+    public function test_full_leap_month_ending_on_the_report_cutoff_is_complete(): void
+    {
+        $data = $this->reports->run('cash_flow', [
+            'start' => '2024-02-01', 'end' => '2024-02-29', 'group_by' => 'month',
+        ])['data'];
+        $this->assertSame([[
+            'start' => '2024-02-01', 'end' => '2024-02-29', 'partial' => false,
+            'occurrences' => 0, 'totals' => null,
+        ]], $data['months']);
+    }
+
     public function test_search_matches_unicode_labels_and_orders_ties_by_newest_id_without_optional_filters(): void
     {
         $parent = Category::factory()->for($this->owner)->expense()->create(['name' => 'CAFÉ']);
@@ -324,6 +335,18 @@ final class FinanceMcpReportsTest extends TestCase
         $this->assertTrue($row->category?->relationLoaded('parent'));
         $this->assertTrue($row->relationLoaded('occurrenceExceptions'));
         $this->assertSame(['2026-06-01', '2026-06-15'], $row->occurrenceExceptions->pluck('date')->map->toDateString()->sort()->values()->all());
+    }
+
+    public function test_bounded_projection_reads_each_schedule_and_its_exceptions_only_once(): void
+    {
+        $start = CarbonImmutable::parse('2026-06-01');
+        $this->expense('2026-06-01', 1, ['is_recurring' => true, 'frequency' => 'weekly']);
+        $this->expense('2026-06-02', 2, ['is_recurring' => true, 'frequency' => 'weekly']);
+
+        // One query for the schedules and one eager load for all their exceptions.
+        $this->expectsDatabaseQueryCount(2);
+        $rows = TransactionReport::projectedForRange($this->owner->id, $start, $start->addWeek(), limit: 3);
+        $this->assertCount(3, $rows);
     }
 
     public function test_exact_expansion_limit_returns_the_same_rows_as_the_dashboard(): void

@@ -36,7 +36,9 @@ final readonly class FinanceReports
      */
     public function run(string $name, array $args): array
     {
-        $start = CarbonImmutable::parse($args['start'] ?? $args['month'] ?? $this->today->startOfMonth());
+        $start = isset($args['start'])
+            ? CarbonImmutable::parse($args['start'])
+            : CarbonImmutable::parse($args['month'] ?? $this->today->startOfMonth());
         $end = isset($args['end']) ? CarbonImmutable::parse($args['end']) : min($start->endOfMonth()->startOfDay(), $this->today);
         if ($start->year < 2000 || $start > $end || $end > $this->today || $start->diffInDays($end) >= 366) {
             throw new InvalidArgumentException();
