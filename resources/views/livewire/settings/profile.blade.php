@@ -116,6 +116,18 @@ class extends \Livewire\Component {
             </div>
         </form>
 
+        @if (config('finance-mcp.client_id'))
+            <form method="post" action="{{ route('finance.revoke') }}" class="my-6 space-y-3">
+                @csrf
+                <flux:heading>ChatGPT access</flux:heading>
+                <flux:text>Disconnect all ChatGPT connections to your Finance Tracker account.</flux:text>
+                <flux:button type="submit">Revoke ChatGPT access</flux:button>
+                @if (session('status') === 'finance-revoked')
+                    <flux:text role="status">ChatGPT access revoked.</flux:text>
+                @endif
+            </form>
+        @endif
+
         <livewire:settings.delete-user-form/>
     </x-settings.layout>
 </section>

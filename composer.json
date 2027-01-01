@@ -16,6 +16,8 @@
         "brick/math": "^1.0.0",
         "laravel/fortify": "^1.45.0",
         "laravel/framework": "^13.50.0",
+        "laravel/mcp": "^1.4",
+        "laravel/passport": "^13.0",
         "laravel/tinker": "^3.2.0",
         "league/flysystem-aws-s3-v3": "^3.35.3",
         "livewire/flux": "^2.22.0",

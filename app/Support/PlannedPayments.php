@@ -7,26 +7,37 @@ namespace App\Support;
 use App\Models\PlannedPayment;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection as SupportCollection;
+use LengthException;
 
 final class PlannedPayments
 {
     /** @return SupportCollection<int, PlannedPayment> */
-    public static function outstanding(int $userId): SupportCollection
+    public static function outstanding(int $userId, ?int $limit = null): SupportCollection
     {
-        return PlannedPayment::query()->where('user_id', $userId)->get()
+        $query = PlannedPayment::query()->where('user_id', $userId);
+        if ($limit !== null) {
+            $query->where(fn ($q) => $q->where('frequency', '!=', 'once')->orWhere('completed_occurrences', 0))
+                ->limit($limit + 1);
+        }
+        $plans = $query->get();
+        if ($limit !== null && $plans->count() > $limit) {
+            throw new LengthException();
+        }
+
+        return $plans
             ->filter(fn (PlannedPayment $plannedPayment): bool => $plannedPayment->nextDueDate() instanceof CarbonImmutable)
             ->sort(fn (PlannedPayment $a, PlannedPayment $b): int => ($a->nextDueDate() <=> $b->nextDueDate()) ?: ($a->id <=> $b->id))
             ->values();
     }
 
     /** @return SupportCollection<int, array{plan: PlannedPayment, due: CarbonImmutable, is_next: bool}> */
-    public static function nextTwelveMonths(int $userId): SupportCollection
+    public static function nextTwelveMonths(int $userId, ?CarbonImmutable $asOf = null, ?int $limit = null): SupportCollection
     {
-        $today = CarbonImmutable::parse(today()->toDateString());
+        $today = $asOf ?? CarbonImmutable::parse(today()->toDateString());
         $end = $today->addYear();
         $occurrences = collect();
 
-        foreach (self::outstanding($userId) as $plan) {
+        foreach (self::outstanding($userId, $limit) as $plan) {
             $nextIndex = $plan->completed_occurrences;
             $index = $nextIndex;
             $due = $plan->dueDateForOccurrence($index);

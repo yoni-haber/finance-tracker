@@ -8,6 +8,7 @@ use App\Models\Transaction;
 use Carbon\Carbon;
 use DateTimeInterface;
 use Illuminate\Support\Collection;
+use LengthException;
 
 class TransactionReport
 {
@@ -42,6 +43,7 @@ class TransactionReport
         DateTimeInterface $rangeStart,
         DateTimeInterface $rangeEnd,
         int|array|null $categoryId = null,
+        ?int $limit = null,
     ): Collection {
         $start = Carbon::instance($rangeStart)->copy()->startOfDay();
         $end = Carbon::instance($rangeEnd)->copy()->endOfDay();
@@ -63,8 +65,32 @@ class TransactionReport
                         ->where('date', '>=', $start->toDateString())
                         ->where('date', '<', $end->copy()->addDay()->toDateString());
                 });
-            })
-            ->get();
+            });
+
+        if ($limit !== null) {
+            // Bound the exception history as well as the number of schedules.
+            $candidates = $transactions
+                ->with('occurrenceExceptions', static fn ($query) => $query
+                    ->whereBetween('date', [$start->toDateString(), $end->toDateString()]))
+                ->limit($limit + 1)->get();
+            if ($candidates->count() > $limit) {
+                throw new LengthException();
+            }
+
+            $rows = [];
+            foreach ($candidates as $transaction) {
+                foreach ($transaction->projectOccurrencesForRange($start, $end) as $occurrence) {
+                    if (count($rows) >= $limit) {
+                        throw new LengthException();
+                    }
+                    $rows[] = $occurrence;
+                }
+            }
+
+            return collect($rows);
+        }
+
+        $transactions = $transactions->get();
 
         return $transactions->flatMap(
             fn (Transaction $transaction): Collection => $transaction->projectOccurrencesForRange($start, $end),

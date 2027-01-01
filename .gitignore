@@ -33,3 +33,6 @@ backup.sql
 tests/coverage
 /tests/Browser/Screenshots
 /tests/Browser/Traces
+
+# macOS Finder metadata
+.DS_Store

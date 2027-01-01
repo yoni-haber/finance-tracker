@@ -11,10 +11,10 @@ use Carbon\CarbonImmutable;
 final class NetWorthSummary
 {
     /** @return array{latest: ?NetWorthEntry, change: ?array{since: string, assets: Movement, liabilities: Movement, netWorth: Movement}} */
-    public static function forUser(int $userId, ?CarbonImmutable $through = null): array
+    public static function forUser(int $userId, ?CarbonImmutable $through = null, ?CarbonImmutable $asOf = null): array
     {
         $snapshots = NetWorthEntry::where('user_id', $userId)
-            ->whereDate('date', '<=', $through?->isPast() ? $through : today())
+            ->where('date', '<=', ($asOf ?? ($through?->isPast() ? $through : today()))->toDateString())
             ->orderByDesc('date')
             ->orderByDesc('id');
 
