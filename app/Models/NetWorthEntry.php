@@ -20,6 +20,7 @@ use Override;
  * @property int $id
  * @property int $user_id
  * @property Carbon $date
+ * @property bool $ledger_confirmed
  * @property string $assets
  * @property string $liabilities
  * @property string $net_worth
@@ -47,6 +48,7 @@ use Override;
 #[Fillable([
     'user_id',
     'date',
+    'ledger_confirmed',
     'assets',
     'liabilities',
     'net_worth',
@@ -64,6 +66,7 @@ class NetWorthEntry extends Model
     {
         return [
             'date' => 'date',
+            'ledger_confirmed' => 'boolean',
             'assets' => 'decimal:2',
             'liabilities' => 'decimal:2',
             'net_worth' => 'decimal:2',

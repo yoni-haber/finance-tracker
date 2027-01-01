@@ -156,14 +156,25 @@ final class FinanceMcpTest extends TestCase
         $this->actingAs($this->owner)->postJson(self::HOST . '/mcp')->assertUnauthorized()
             ->assertHeaderContains('WWW-Authenticate', self::HOST . '/.well-known/oauth-protected-resource/mcp');
         $this->connect();
-        $this->rpc('initialize', ['protocolVersion' => '2025-11-25'])->assertOk()
+        $init = $this->rpc('initialize', ['protocolVersion' => '2025-11-25'])->assertOk()
             ->assertJsonPath('result.protocolVersion', '2025-11-25')->assertJsonMissingPath('result.capabilities.resources');
+        $this->assertStringContainsString('monthly_review', $init->json('result.instructions'));
+        $this->assertStringContainsString('weekly_review', $init->json('result.instructions'));
         $this->rpc('server/discover', ['_meta' => [
             'io.modelcontextprotocol/protocolVersion' => '2026-07-28', 'io.modelcontextprotocol/clientCapabilities' => (object) [],
         ]], ['MCP-Protocol-Version' => '2026-07-28', 'Mcp-Method' => 'server/discover'])
             ->assertOk()->assertJsonPath('result.supportedVersions.0', '2026-07-28');
         $tools = $this->rpc('tools/list')->assertOk()->assertHeaderContains('Cache-Control', 'no-store')->json('result.tools');
-        $this->assertCount(8, $tools);
+        $this->assertCount(9, $tools);
+        $descriptions = array_column($tools, 'description', 'name');
+        $this->assertStringContainsString('previous London calendar month', $descriptions['monthly_review']);
+        $this->assertStringContainsString('Short check-in', $descriptions['weekly_review']);
+        $schemas = array_column($tools, 'inputSchema', 'name');
+        foreach (['weekly_review', 'monthly_review'] as $name) {
+            $this->assertSame([], $schemas[$name]['properties']);
+            $this->rpc('tools/call', ['name' => $name, 'arguments' => ['brief' => false]])
+                ->assertOk()->assertJsonPath('result.isError', true);
+        }
         foreach ($tools as $tool) {
             $this->assertTrue($tool['annotations']['readOnlyHint']);
             $this->assertFalse($tool['annotations']['destructiveHint']);
@@ -412,15 +423,20 @@ final class FinanceMcpTest extends TestCase
         Transaction::factory()->for($other)->create(['date' => '2026-06-03', 'amount' => 99999]);
         $other->plannedPayments()->create(['name' => 'Private', 'amount' => 999, 'first_due_on' => '2026-06-10', 'frequency' => 'once']);
         $review = $this->report('weekly_review');
-        $this->assertSame('2026-06-01', $review['last_week']['start']);
-        $this->assertSame('2026-06-07', $review['last_week']['end']);
+        $this->assertSame(['start' => '2026-06-01', 'end' => '2026-06-07', 'includes_today' => false, 'spending' => 10100], $review['last_week']);
+        $this->assertSame(['start' => '2026-05-25', 'end' => '2026-05-31', 'includes_today' => false, 'spending' => 1299], $review['prior_week']);
+        $this->assertSame(['start' => '2026-06-01', 'end' => '2026-06-08', 'includes_today' => true, 'spending' => 11900], $review['month_to_date']);
+        $this->assertSame(1, $review['budget_count']);
+        $this->assertSame(['budget' => 10000, 'actual' => 11900, 'remaining' => 0, 'over' => 1900], $review['spending_budget']);
+        $this->assertSame(['Food'], array_column($review['first_five_budgets_by_risk'], 'category'));
+        $this->assertSame('recent', $review['freshness']['status']);
+        $this->assertArrayNotHasKey('position', $review);
+        $full = $this->report('cash_flow', ['start' => '2026-06-01', 'end' => '2026-06-07']);
         $this->assertSame([
             'income' => 100000, 'spending' => 10100, 'invested' => 25000, 'savings' => 64900,
             'transfers' => 45000, 'savings_rate_tenths_percent' => 649,
-        ], $review['last_week']['totals']);
-        $this->assertSame(1299, $review['prior_week']['totals']['spending']);
+        ], $full['totals']);
         $this->assertSame(8801, $review['largest_spending_changes'][0]['change']);
-        $this->assertSame(11900, $review['month_to_date']['totals']['spending']);
         $this->assertSame(3, $review['upcoming']['matches']);
         $this->assertSame('Water', $review['upcoming']['items'][2]['label']);
         $this->assertStringNotContainsString('never share', json_encode($review, JSON_THROW_ON_ERROR));
@@ -437,6 +453,46 @@ final class FinanceMcpTest extends TestCase
         $this->assertSame(10100, $flow['categories'][0]['totals']['spending']);
         $this->assertNull($flow['totals']['savings_rate_tenths_percent']);
         $this->assertNull($this->owner->refresh()->selected_month);
+    }
+
+    public function test_monthly_review_uses_the_previous_london_month_without_exposing_transactions(): void
+    {
+        $this->connect();
+        $this->travelTo(now()->parse('2026-06-30 23:05 UTC'));
+        $income = Category::factory()->for($this->owner)->income()->create(['name' => 'Pay']);
+        $invest = Category::factory()->for($this->owner)->expense()->create(['name' => 'Funds', 'expense_treatment' => 'investment']);
+        $saving = Category::factory()->for($this->owner)->expense()->create(['expense_treatment' => 'saving']);
+        $this->entry('2026-06-01', '1000', $income);
+        $this->entry('2026-06-15', '200', $invest);
+        $this->entry('2026-06-20', '100', $saving, 'Internal transfer');
+        $this->entry('2026-06-30', '100.01', null, 'Private description');
+        $this->entry('2026-07-01', '333');
+        $this->owner->budgets()->create(['month' => 6, 'year' => 2026, 'category_id' => $invest->id, 'amount' => 150]);
+        $other = User::factory()->create();
+        Transaction::factory()->for($other)->create(['date' => '2026-06-01', 'amount' => 99999]);
+        $other->netWorthEntries()->create(['date' => '2026-06-30', 'assets' => 100, 'liabilities' => 0, 'net_worth' => 100, 'ledger_confirmed' => true]);
+        DB::enableQueryLog();
+        $report = $this->report('monthly_review');
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+        foreach ($queries as $query) {
+            $this->assertStringStartsWith('select', strtolower($query['query']));
+        }
+        $this->assertCount(1, array_filter($queries, static fn (array $query): bool => str_contains($query['query'], 'from `transactions`') && str_contains($query['query'], 'limit 5001')));
+        $this->assertSame('2026-06-01', $report['start']);
+        $this->assertSame('2026-06-30', $report['end']);
+        $this->assertFalse($report['includes_today']);
+        $this->assertSame([
+            'income' => 100000, 'spending' => 10001, 'invested' => 20000, 'savings' => 69999,
+            'transfers' => 10000, 'savings_rate_tenths_percent' => 700,
+        ], $report['cash_flow']['totals']);
+        $this->assertCount(4, $report['cash_flow']['categories']);
+        $this->assertSame('goal-met', $report['budgets'][0]['status']);
+        $this->assertSame('recent', $report['freshness']['status']);
+        $this->assertNull($report['freshness']['confirmed_through']);
+        $this->assertNull($report['position']['snapshot']);
+        $this->assertFalse($report['has_month_end_snapshot']);
+        $this->assertStringNotContainsString('Private description', json_encode($report, JSON_THROW_ON_ERROR));
     }
 
     public function test_search_filters_pagination_and_privacy_without_writes(): void
@@ -554,6 +610,7 @@ final class FinanceMcpTest extends TestCase
 
     public function test_limits_never_return_partial_reports(): void
     {
+        $this->travelTo(now()->parse('2025-02-01 12:00 UTC'));
         $this->connect();
         $ids = Category::factory(101)->for($this->owner)->expense()->create()->modelKeys();
         $base = ['user_id' => $this->owner->id, 'amount' => 10];
@@ -569,6 +626,7 @@ final class FinanceMcpTest extends TestCase
         ]));
         foreach ([
             'financial_overview' => [],
+            'monthly_review' => [],
             'cash_flow' => ['start' => '2025-01-01', 'end' => '2025-01-31', 'group_by' => 'category'],
             'budget_performance' => ['month' => '2025-01'],
         ] as $name => $arguments) {

@@ -17,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use LengthException;
 use LogicException;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 final class FinanceMcpReportsTest extends TestCase
@@ -57,7 +58,137 @@ final class FinanceMcpReportsTest extends TestCase
         $this->assertSame('2026-06-02', $result['latest_recorded_date']);
         $this->assertSame(1, $result['pending_imports']);
         $this->assertSame('2026-06-08', $result['data']['as_of']);
+        $this->assertArrayNotHasKey('freshness', $result['data']);
+        $historical = $this->reports->run('cash_flow', ['start' => '2025-01-01', 'end' => '2025-01-31']);
+        $this->assertSame('2026-06-02', $historical['latest_recorded_date']);
         $this->assertSame(['available cash', 'live account balances', 'portfolio performance', 'asset allocation'], $result['data']['unavailable']);
+    }
+
+    public function test_monthly_review_uses_the_full_leap_month_and_stops_at_its_closing_snapshot(): void
+    {
+        $reports = new FinanceReports($this->owner, CarbonImmutable::parse('2024-03-01 12:00', 'Europe/London'));
+        $category = Category::factory()->for($this->owner)->expense()->create(['name' => 'Food']);
+        $this->expense('2023-02-01', 9);
+        $this->expense('2024-01-31', 8);
+        $this->expense('2024-02-01', 11, ['category_id' => $category->id]);
+        $this->expense('2024-02-29', 12, ['category_id' => $category->id]);
+        $this->expense('2024-03-01', 5000);
+        $this->owner->budgets()->create(['month' => 2, 'year' => 2024, 'category_id' => $category->id, 'amount' => 20]);
+        foreach (['2024-01-31' => 80, '2024-02-29' => 101, '2024-03-01' => 800] as $date => $assets) {
+            $this->owner->netWorthEntries()->create([
+                'date' => $date, 'assets' => $assets, 'liabilities' => 10, 'net_worth' => $assets - 10,
+                'ledger_confirmed' => true,
+            ]);
+        }
+        $result = $reports->run('monthly_review', []);
+        $this->assertSame('2024-02-29', $result['latest_recorded_date']);
+        $data = $result['data'];
+        $this->assertSame(['as_of' => '2024-02-29', 'confirmed_through' => '2024-02-29', 'status' => 'confirmed'], $data['freshness']);
+        $this->assertSame('2024-02-01', $data['start']);
+        $this->assertSame('2024-02-29', $data['end']);
+        $this->assertSame(2300, $data['cash_flow']['totals']['spending']);
+        $this->assertSame(['Food'], array_column($data['cash_flow']['categories'], 'category'));
+        $this->assertSame(300, $data['budgets'][0]['over']);
+        $this->assertSame('full months', $data['trends']['comparison']);
+        $this->assertSame(800, $data['trends']['month']['previous']['spending']);
+        $this->assertSame(900, $data['trends']['year']['previous']['spending']);
+        $this->assertSame(['count' => 1, 'amount' => 800], $data['trends']['spending_averages'][6]);
+        $this->assertTrue($data['has_month_end_snapshot']);
+        $this->assertSame('2024-02-29', $data['position']['snapshot']['as_of']);
+        $this->assertSame(9100, $data['position']['snapshot']['net_worth']);
+        $this->assertSame(2100, $data['position']['change']['netWorth']['amount']);
+    }
+
+    public function test_january_review_does_not_treat_a_late_snapshot_or_a_new_year_transaction_as_december_activity(): void
+    {
+        $reports = new FinanceReports($this->owner, CarbonImmutable::parse('2027-01-31 12:00', 'Europe/London'));
+        $this->expense('2027-01-01', 42);
+        $this->owner->netWorthEntries()->create(['date' => '2026-12-28', 'assets' => 10, 'liabilities' => 2, 'net_worth' => 8]);
+        $this->owner->netWorthEntries()->create(['date' => '2027-01-01', 'assets' => 10, 'liabilities' => 2, 'net_worth' => 8, 'ledger_confirmed' => true]);
+        BankStatementImport::factory()->for($this->owner)->parsed()->create();
+        $result = $reports->run('monthly_review', []);
+        $this->assertNull($result['latest_recorded_date']);
+        $this->assertSame(1, $result['pending_imports']);
+        $data = $result['data'];
+        $this->assertSame(['as_of' => '2026-12-31', 'confirmed_through' => null, 'status' => 'unknown'], $data['freshness']);
+        $this->assertSame('2026-12-01', $data['start']);
+        $this->assertSame('2026-12-31', $data['end']);
+        $this->assertNull($data['cash_flow']['totals']);
+        $this->assertNull($data['trends']['current']);
+        $this->assertSame([], $data['budgets']);
+        $this->assertFalse($data['has_month_end_snapshot']);
+        $this->assertSame('2026-12-28', $data['position']['snapshot']['as_of']);
+    }
+
+    #[TestWith(['2026-06-08', 'recent'])]
+    #[TestWith(['2026-06-06', 'recent'])]
+    #[TestWith(['2026-06-05', 'possibly_incomplete'])]
+    #[TestWith(['2026-06-03', 'possibly_incomplete'])]
+    #[TestWith(['2026-06-02', 'stale'])]
+    public function test_weekly_freshness_thresholds_use_recorded_dates_and_ignore_future_rows(string $date, string $expected): void
+    {
+        $this->expense($date, 5);
+        $this->expense('2026-06-09', 3);
+        $this->owner->netWorthEntries()->create(['date' => '2026-05-31', 'assets' => 1, 'liabilities' => 0, 'net_worth' => 1, 'ledger_confirmed' => true]);
+        $review = $this->reports->run('weekly_review', []);
+        $this->assertSame($date, $review['latest_recorded_date']);
+        $this->assertSame(['as_of' => '2026-06-08', 'confirmed_through' => '2026-05-31', 'status' => $expected], $review['data']['freshness']);
+    }
+
+    public function test_recent_confirmation_outweighs_an_old_transaction_without_claiming_today_is_complete(): void
+    {
+        $this->expense('2026-05-10', 6);
+        $this->owner->netWorthEntries()->create(['date' => '2026-06-06', 'assets' => 9, 'liabilities' => 0, 'net_worth' => 9, 'ledger_confirmed' => true]);
+        $this->owner->netWorthEntries()->create(['date' => '2026-06-08', 'assets' => 12, 'liabilities' => 0, 'net_worth' => 12]);
+        $report = $this->reports->run('weekly_review', []);
+        $this->assertSame('2026-05-10', $report['latest_recorded_date']);
+        $this->assertSame(['as_of' => '2026-06-08', 'confirmed_through' => '2026-06-06', 'status' => 'recent'], $report['data']['freshness']);
+    }
+
+    public function test_weekly_review_distinguishes_zero_spending_from_no_activity_at_a_month_boundary(): void
+    {
+        $this->expense('2026-05-31', 42);
+        $this->owner->transactions()->create(['date' => '2026-06-01', 'amount' => 2000, 'type' => 'income']);
+        $this->expense('2026-06-02', 25);
+        $reports = new FinanceReports($this->owner, CarbonImmutable::parse('2026-06-01 09:00', 'Europe/London'));
+        $data = $reports->run('weekly_review', [])['data'];
+        $this->assertSame(['start' => '2026-06-01', 'end' => '2026-06-01', 'includes_today' => true, 'spending' => 0], $data['month_to_date']);
+        $this->assertSame(4200, $data['last_week']['spending']);
+        $this->assertNull($data['prior_week']['spending']);
+        $this->assertNull($data['largest_spending_changes']);
+        $this->assertSame(2500, $data['upcoming']['items'][0]['amount']);
+        $this->assertSame(['last_week', 'prior_week', 'largest_spending_changes', 'month_to_date', 'budget_count', 'spending_budget', 'first_five_budgets_by_risk', 'upcoming', 'freshness'], array_keys($data));
+    }
+
+    public function test_manual_confirmation_covers_a_quiet_month_without_manufacturing_zero_totals(): void
+    {
+        $this->expense('2026-04-15', 7);
+        $this->owner->netWorthEntries()->create(['date' => '2026-05-31', 'assets' => 10, 'liabilities' => 0, 'net_worth' => 10, 'ledger_confirmed' => true]);
+        $data = $this->reports->run('monthly_review', [])['data'];
+        $this->assertSame('confirmed', $data['freshness']['status']);
+        $this->assertNull($data['cash_flow']['totals']);
+        $this->assertNull($this->reports->run('weekly_review', [])['data']['month_to_date']['spending']);
+    }
+
+    public function test_weekly_budget_only_sums_spending_limits_and_shows_unspent_allowances_separately_from_overruns(): void
+    {
+        $this->assertSame('unknown', $this->reports->run('weekly_review', [])['data']['freshness']['status']);
+        $food = Category::factory()->for($this->owner)->expense()->create(['name' => 'Food']);
+        $fuel = Category::factory()->for($this->owner)->expense()->create(['name' => 'Fuel']);
+        foreach ([$food, $fuel] as $category) {
+            $this->owner->budgets()->create(['month' => 6, 'year' => 2026, 'category_id' => $category->id, 'amount' => 100]);
+        }
+        $this->expense('2026-06-10', 80, ['category_id' => $fuel->id]);
+        $pending = $this->reports->run('weekly_review', [])['data'];
+        $this->assertSame(['budget' => 20000, 'actual' => null, 'remaining' => null, 'over' => null], $pending['spending_budget']);
+        $this->expense('2026-06-01', 105, ['category_id' => $food->id]);
+        $this->expense('2026-06-02', 40, ['category_id' => $fuel->id]);
+        $this->expense('2026-06-08', 25);
+        $data = $this->reports->run('weekly_review', [])['data'];
+        $this->assertSame(17000, $data['month_to_date']['spending']);
+        $this->assertSame(['budget' => 20000, 'actual' => 14500, 'remaining' => 6000, 'over' => 500], $data['spending_budget']);
+        $this->assertSame(2, $data['budget_count']);
+        $this->assertSame(['Food', 'Fuel'], array_column($data['first_five_budgets_by_risk'], 'category'));
     }
 
     public function test_unknown_report_is_a_configuration_error(): void
@@ -165,7 +296,9 @@ final class FinanceMcpReportsTest extends TestCase
         $this->expense('2026-05-29', 2);
         $week = $this->reports->run('weekly_review', [])['data'];
         $this->assertNull($week['largest_spending_changes']);
-        $this->assertNull($week['position']['snapshot']);
+        $this->assertArrayNotHasKey('position', $week);
+        $this->assertNull($week['last_week']['spending']);
+        $this->assertNull($week['spending_budget']);
         $this->assertSame('2026-06-14', $week['upcoming']['end']);
         foreach (['Food', 'Water', 'Power', 'Travel', 'Phone', 'Rent'] as $index => $name) {
             $category = Category::factory()->for($this->owner)->expense()->create(['name' => $name]);

@@ -34,6 +34,8 @@ class NetWorthTracker extends Component
 
     public string $date;
 
+    public bool $ledgerConfirmed = false;
+
     /**
      * @var array<mixed, array<string, string>>
      */
@@ -126,6 +128,7 @@ class NetWorthTracker extends Component
         $data = [
             'user_id' => Auth::id(),
             'date' => $validated['date'],
+            'ledger_confirmed' => $this->ledgerConfirmed,
             'assets' => Money::fromPennies($assetTotalPennies),
             'liabilities' => Money::fromPennies($liabilityTotalPennies),
             'net_worth' => Money::fromPennies($assetTotalPennies - $liabilityTotalPennies),
@@ -192,6 +195,7 @@ class NetWorthTracker extends Component
 
     public function updatedDate(): void
     {
+        $this->ledgerConfirmed = false;
         $this->conflictingEntryId = null;
         $this->resetValidation('save');
     }
@@ -236,6 +240,7 @@ class NetWorthTracker extends Component
         $this->resetForm();
         $this->entryId = $entry->id;
         $this->date = $entry->date->toDateString();
+        $this->ledgerConfirmed = $entry->ledger_confirmed;
         $this->fillLinesFromEntry($entry);
 
         $this->dispatch('open-networth-modal');
@@ -328,6 +333,7 @@ class NetWorthTracker extends Component
 
     public function resetForm(): void
     {
+        $this->ledgerConfirmed = false;
         $this->conflictingEntryId = null;
         $this->entryId = null;
         $this->copiedFromDate = null;
