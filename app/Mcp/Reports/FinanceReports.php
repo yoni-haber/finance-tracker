@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mcp\Reports;
 
 use App\Models\Category;
+use App\Models\PlannedPayment;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Support\BudgetProgress;
@@ -143,20 +144,25 @@ final readonly class FinanceReports
         ];
     }
 
+    /** @return Collection<int, array{plan: PlannedPayment, due: CarbonImmutable, is_next: bool}> */
+    private function plansThrough(CarbonImmutable $end): Collection
+    {
+        return PlannedPayments::nextTwelveMonths($this->user->id, $this->today, 500)
+            ->filter(static fn (array $item): bool => $item['due'] <= $end);
+    }
+
     /** @return array<string, mixed> */
     private function upcoming(int $days, int $page): array
     {
         $end = $this->today->addDays($days - 1);
         $items = [];
-        foreach (PlannedPayments::nextTwelveMonths($this->user->id, $this->today, 500) as $item) {
-            if ($item['due'] <= $end) {
-                $plan = $item['plan'];
-                $items[] = [
-                    'source' => 'independent_plan', 'date' => $item['due']->toDateString(),
-                    'overdue' => $item['due'] < $this->today, 'label' => Ledger::label($plan->name),
-                    'amount' => Money::normalize($plan->amount), 'frequency' => $plan->frequency,
-                ];
-            }
+        foreach ($this->plansThrough($end) as $item) {
+            $plan = $item['plan'];
+            $items[] = [
+                'source' => 'independent_plan', 'date' => $item['due']->toDateString(),
+                'overdue' => $item['due'] < $this->today, 'label' => Ledger::label($plan->name),
+                'amount' => Money::normalize($plan->amount), 'frequency' => $plan->frequency,
+            ];
         }
         foreach ($this->rows($this->today, $end) as $row) {
             if ($row->type === Transaction::TYPE_EXPENSE) {
@@ -222,33 +228,44 @@ final readonly class FinanceReports
     }
 
     /** @return array<string, mixed> */
+    private function weeklyPayments(): array
+    {
+        // Aggregate the whole window before pagination. Independent plans can duplicate ledger rows.
+        $end = $this->today->addDays(6);
+        $expenses = $this->rows($this->today, $end)->where('type', Transaction::TYPE_EXPENSE);
+        $totals = Ledger::totals($expenses)['totals'];
+        [$overdue, $due] = $this->plansThrough($end)->partition(fn (array $item): bool => $item['due'] < $this->today);
+
+        return [
+            'start' => $this->today->toDateString(), 'end' => $end->toDateString(),
+            'basis' => 'Includes today. Settlement unknown. Independent plans may overlap ledger entries. Never add them together.',
+            'ledger_spending' => $totals['spending'] ?? null,
+            'ledger_investments' => $totals['invested'] ?? null,
+            'ledger_transfers' => $totals['transfers'] ?? null,
+            'independent_plans' => $due->isEmpty() ? null : $due->sum(static fn (array $item): int => Money::normalize($item['plan']->amount)),
+            'overdue_plan_count' => $overdue->count(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
     private function weekly(): array
     {
         $start = $this->today->startOfWeek(CarbonInterface::MONDAY)->subWeek();
         $end = $start->addDays(6);
-        $month = $this->today->startOfMonth();
-        $rows = $this->rows(min($month, $start->subWeek()), $month->endOfMonth());
-        $previous = $rows->whereBetween('date', [$start->subWeek(), $start->subDay()]);
-        $week = $rows->whereBetween('date', [$start, $end]);
-        $monthly = $rows->where('date', '>=', $month);
-        $limits = collect($this->budgets($month, $monthly)['budgets'])->where('kind', 'spending_limit');
-        $actuals = $monthly->where('date', '<=', $this->today);
+        $priorStart = $start->subWeek();
+        $rows = $this->rows($priorStart, $end);
+        [$previous, $week] = $rows->partition(static fn (Transaction $row): bool => $row->date < $start);
+        $last = $this->spending($start, $end, $week);
+        $prior = $this->spending($priorStart, $start->subDay(), $previous);
+        $comparable = $previous->isNotEmpty() && $week->isNotEmpty();
 
         return [
-            'last_week' => $this->spending($start, $end, $week),
-            'prior_week' => $this->spending($start->subWeek(), $start->subDay(), $previous),
-            'largest_spending_changes' => $previous->isEmpty() || $week->isEmpty() ? null
-                : Ledger::changes(ReportInsights::categoryChanges($previous, $week)),
-            'month_to_date' => $this->spending($month, $this->today, $actuals),
-            'budget_count' => $limits->count(),
-            'spending_budget' => $limits->isEmpty() ? null : [
-                'budget' => $limits->sum('budget'),
-                'actual' => $actuals->isEmpty() ? null : $limits->sum('actual'),
-                'remaining' => $actuals->isEmpty() ? null : $limits->sum('remaining'),
-                'over' => $actuals->isEmpty() ? null : $limits->sum('over'),
-            ],
-            'first_five_budgets_by_risk' => $limits->take(5)->all(),
-            'upcoming' => $this->upcoming(7, 1),
+            'last_week' => $last,
+            'prior_week' => $prior,
+            'spending_change' => $comparable ? $last['spending'] - $prior['spending'] : null,
+            'largest_spending_changes' => $comparable
+                ? array_slice(Ledger::changes(ReportInsights::categoryChanges($previous, $week)), 0, 1) : null,
+            'upcoming' => $this->weeklyPayments(),
         ];
     }
 }
