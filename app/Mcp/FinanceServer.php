@@ -9,8 +9,6 @@ use Override;
 
 final class FinanceServer extends Server
 {
-    private const string WEEKLY = 'For a weekly review or check-in, call only weekly_review once. Even at month end, skip monthly analysis and all other tools unless explicitly requested. Use at most 75 words, 3 bullets and 1 action. No tables, charts or checklists.';
-
     #[Override]
     protected string $name = 'Finance Tracker';
 
